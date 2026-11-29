@@ -13,6 +13,7 @@ Bot de RP de Jujutsu Kaisen para Discord (discord.js v14, Components V2, SQLite)
 - `/ping` — confere se o bot está vivo
 - `/ficha` — cria a ficha (nome, idade, história → sorteio de origem, clã e técnica inata, com giros e pity) ou mostra a existente
 - `/perfil [usuario]` — mostra a ficha de alguém
+- `/site` — link de acesso ao site das árvores de habilidades (compre lá, use no `/combate`). Veja `docs/site.md`
 - `/combate [modo_teste]` — treino em grid contra uma Maldição de Grau 4 (Azul e Vermelho com `modo_teste`)
 
 ## Estrutura

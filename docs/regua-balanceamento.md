@@ -25,6 +25,53 @@ discordarem, vale o código.
 | Defesa por Stamina | ainda não existe (esquiva/bloqueio entram com a reação) |
 
 ## Árvores
+### Jogo · Desastre de Fogo (técnica de origem Maldição · fogo · 33 pontos) — `src/combat/arvores/jogo.js`
+**Passou sem mudança de número:** requisitos = soma do caminho (1·2·3·4·5·8·12·18) e os 5 custos de técnica batem exatamente com a régua
+(Raio de Calor 16, Insetos de Brasa 19, Mini Vulcão 21, Mãos de Lava 29, Meteoro Máximo 39 com o −10% por exigir Mini Vulcão ativo). Ranks D · C · C · B · A certos.
+Cabeça Vulcânica −20% de fogo (teto 35%). **Propulsão de Brasa** +2 casas: base 3 + 2 = 5, o máximo; regra nova: **movimento permanente custa no mínimo 1,5 ponto por casa** (Passo Treinado +1 = 2, Propulsão +2 = 3).
+
+**Topo PROPOSTO pela régua:** o dono enviou 23 dos 33 pontos; faltava o nó S de 10. **Montanha em Chamas** (nível 30, Técnica Inata 28 = caminho até o Meteoro + 10): Domínio de fogo,
+dano 36 em 5x5, acerto garantido (inesquivável e imbloqueável), Queimadura 2 rodadas, uso único, custo 59 (60% do pool), 1 rodada de Sobrecarga depois. Trocar quando você mandar o seu.
+
+**Assumido (confirmar):** as áreas (Insetos, Mini Vulcão, Meteoro) são **3x3** (com 5x5 o Meteoro passaria do teto); alcance não informado.
+**Perguntas:** (1) quanto dura o **Mini Vulcão "ativo"** que o Meteoro exige? (2) a origem **"Maldição"** não existe (hoje: Feiticeiro, Usuário de Maldição, Restrição Celestial); criar mexe no sorteio.
+Em standby: debuffs (Queimadura, Imobilizar), Mini Vulcão ativo, origem Maldição e liberação pela staff.
+
+### Energia Amaldiçoada (árvore BASE · aberta a todos · paga e exige Reserva CE, "Energia" · 46 pontos) — `src/combat/arvores/energia.js`
+**Passou sem mudança de número** (os requisitos que você escreveu são sempre ≥ a soma do caminho: 1·2·4·6·8·16·20·24·30 e 6·8·16·20·24·30; os ranks por nível batem:
+Reforço I = D = 1 ponto, Reforço II = B = 4). Bloqueio de Energia (15 EA, recarga 2, bloqueia 60%) cabe na reação e mantém a proporção da skill (−40% por 10 EA ≈ −60% por 15).
+**Preço acima da régua, mantido (exceção registrada):** Bloqueio de Energia I e Explosão de Energia custam 2; a régua pede 1 (rank D). Só encarece.
+
+**Já feito:** a **roleta do Despertar** (`RESERVA_EA` + `src/rpg/reserva.js`, testada): 100 (59%) · 120 (20%) · 140 (15%) · 160 (5%) · 200 (1%), esperada **114**; Colossal e Infinita recuperam +5 (25 em vez de 20).
+**Ainda não ligada ao combate:** o pool do combate segue 100 até a ficha guardar a reserva sorteada. A régua mede custo e % do pool contra a Reserva Baixa (100).
+
+**DECIDIDO pelo dono (29/11/2026):**
+1. **"Sobrecarga" é bônus:** +X% de dano físico (Reforço I 5, II 15, Controle Perfeito 12). O II substitui o I.
+2. **O Output MULTIPLICA** o pacote do clã (camada base × camada do clã). Cada camada tem o seu teto de 40%: Output 35% (5 → 20 → 35 se substituem) e o pacote do clã até 40%.
+   Resultado no mesmo golpe: técnica de clã = (1 + 40%) × (1 + 35%) − 1 = **+89%**; golpe físico = (1 + 40%) × (1 + 27%) − 1 = **+78%** (Kamo: +69% e +59%). A régua mostra isso em `danoTecnicaTotal` e `danoFisicoTotal`.
+3. **Custos livres:** Explosão de Energia 20 EA (dano "baixo" = 12, ação bônus, empurra 2 casas quem está adjacente) e Golpe Amaldiçoado 27 EA (dano "médio" = 26, ação comum, sem recarga) ficam como calculei pela fórmula.
+4. **O resto, como a régua achou melhor:** Marco de Energia **+5 → +4 pp** de esquiva (com os Reflexos Zenin +8 fecha em 12, o teto). "pp" = pontos percentuais do pool de EA. Os dois ramos abrem depois do Bloqueio de Energia I.
+
+**Kokusen (como o dono definiu antes): cada feiticeiro tem uma chance BASE (X), somada às passivas em pontos percentuais; total máximo 40%.** Implementado no motor:
+`KOKUSEN.chanceBase` = 0,5% para todos por enquanto (a ficha pode trazer a sua, `kokusenBase`), com ou sem o Punho de Energia; Maldição não dá Kokusen. O dano passou a **x2,5** (texto desta árvore).
+Os bônus daqui entram como pontos percentuais: Reforço II +1, Faíscas Negras I +4 (vai a 5%), Faíscas Negras II +2, total +7. Nanami + Energia com tudo ligado daria 46,5%; o motor corta em 40%.
+**Ainda falta:** o **efeito de Zona** (não sei o que faz), o evento "ter acertado um Kokusen antes" (Faíscas Negras II, Controle Perfeito, Output Perfeito), atacar maldições (o Reforço), reação (Bloqueio), esquiva (Marco) e a reserva variável. Em standby, anotados.
+
+### Hanami · Desastre de Plantas (técnica de origem Maldição · plantas · 32 pontos) — `src/combat/arvores/hanami.js`
+**Passou com um único ajuste:** requisitos = soma do caminho (1·2·2·4·6·5·5·9·9·27) e os 7 custos de técnica batem exatamente com a régua
+(Espeto 14, Campo de Flores 15, Raízes 20, Broto 24, Monstro 26, Galhos 28, Floresta Amaldiçoada 44 com o −10% por exigir Campo de Flores ativo). Ranks D · D · C · C · B · B · S certos.
+
+| Nó | Antes | Depois | Motivo |
+|---|---|---|---|
+| Campo de Flores | dano 8 | **9** (custo 15 igual) | com 8, dano por EA era 0,53, abaixo do piso de 0,6 (o controle também precisa de 0,6) |
+
+Regra nova na régua: **passiva que regenera EA por rodada custa no mínimo 1 ponto a cada 2 de EA** (Oferenda de Flores +6 = 3, bate com o seu preço; Reserva Rubra +3 = 2).
+Passagem de Raízes (+2 casas só em terreno com plantas) fica em 2 pontos: movimento condicional, não permanente. Floresta Amaldiçoada passa como final do estilo (recarga 5).
+
+**Assumido (confirmar):** áreas 3x3 (Campo de Flores, Floresta) e alcance não informado nas técnicas sem alcance (Raízes usa o maior, 6). **Perguntas:**
+(1) quanto dura o **Campo de Flores "ativo"** que a Oferenda e a Floresta exigem? (2) a origem **Maldição** ainda não existe (mesmo caso da árvore Jogo).
+Em standby: debuffs (Vulnerável, Atordoar, Imobilizar), terreno com plantas, Campo de Flores ativo, esquiva (Raízes lentas), origem Maldição e liberação pela staff.
+
 ### REVISÃO de 24/11/2026 (Golpe Compactado): números do dono restaurados
 O corpo a corpo de referência do nível 20 era 30 (Corte no Tronco, B). Com o **Golpe Compactado (Sangue, rank A, 36)** passou a **36**; teto de técnica comum
 no pool passou de 35% para 40% (a fórmula da régua dá 40 para dano 36-40); e o **ápice** de 40 por dano escrito virou regra. Efeito nas árvores:

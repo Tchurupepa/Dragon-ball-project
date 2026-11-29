@@ -2,6 +2,8 @@
 // Use --json para guardar o "antes" e comparar com o "depois" de uma mudança.
 import { ATAQUE_BASICO, POOL_EA, REGUA } from '../src/combat/balance.js';
 import { ARVORE_CORAGEM } from '../src/combat/arvores/coragem.js';
+import { ARVORE_HANAMI } from '../src/combat/arvores/hanami.js';
+import { ARVORE_JOGO } from '../src/combat/arvores/jogo.js';
 import { ARVORE_KAMO } from '../src/combat/arvores/kamo.js';
 import { ARVORE_NANAMI } from '../src/combat/arvores/nanami.js';
 import { ARVORE_PUNHOS } from '../src/combat/arvores/punhos.js';
@@ -14,7 +16,7 @@ import { HABILIDADES } from '../src/combat/tecnicas.js';
 
 const linhas = Object.values(HABILIDADES).map((h) => ({ nome: h.nome, ...auditar(h), recarga: h.recarga }));
 const basico = { nome: 'Ataque básico (Stamina)', danoPorEnergia: ATAQUE_BASICO.dano / ATAQUE_BASICO.custoStamina };
-const arvores = [ARVORE_RATIO, ARVORE_NANAMI, ARVORE_ZENIN, ARVORE_CORAGEM, ARVORE_PUNHOS, ARVORE_SOMBRAS, ARVORE_KAMO, ARVORE_SANGUE].map(auditarArvore);
+const arvores = [ARVORE_RATIO, ARVORE_NANAMI, ARVORE_ZENIN, ARVORE_CORAGEM, ARVORE_PUNHOS, ARVORE_SOMBRAS, ARVORE_KAMO, ARVORE_SANGUE, ARVORE_JOGO, ARVORE_HANAMI].map(auditarArvore);
 
 if (process.argv.includes('--json')) {
   console.log(JSON.stringify({ habilidades: linhas, basico, arvores }, null, 2));

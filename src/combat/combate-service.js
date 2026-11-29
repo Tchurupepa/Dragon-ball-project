@@ -1,9 +1,10 @@
 // Serviço do combate: carrega/grava a sessão (JSON por canal) e paga a recompensa. Síncrono: sem await entre ler e gravar.
 import { derivados } from '../rpg/progressao.js';
 import { ErroDeFicha, concederXp, getFicha, transacao } from '../rpg/ficha-service.js';
-import { MALDICAO_GRAU4, POOL_STAMINA, SESSION_VERSION } from './balance.js';
+import { MALDICAO_GRAU4, POOL_STAMINA, PUNHOS, SESSION_VERSION } from './balance.js';
 import { ErroDeCombate, aplicar, criarCombate } from './motor.js';
-import { habilidadesDe } from './tecnicas.js';
+import { compradasParaCombate } from '../site/service.js';
+import { ARVORES_DE_TESTE, habilidadesDe } from './tecnicas.js';
 
 export { ErroDeCombate };
 
@@ -11,7 +12,11 @@ const ler = (row) => {
   if (!row) return null;
   const estado = JSON.parse(row.state);
   // Sessões gravadas antes da Stamina existir: enche o pool para não quebrar a luta em andamento.
-  for (const p of estado.participantes ?? []) if (p.stamina === undefined) { p.stamina = POOL_STAMINA; p.staminaMax = POOL_STAMINA; }
+  for (const p of estado.participantes ?? []) {
+    if (p.stamina === undefined) { p.stamina = POOL_STAMINA; p.staminaMax = POOL_STAMINA; }
+    p.passivas ??= [];
+    p.temp ??= 0;
+  }
   return estado.v === SESSION_VERSION ? { ...row, estado } : null;
 };
 
@@ -25,18 +30,27 @@ function gravar(db, canal, dono, estado) {
 }
 
 /** Abre um treino contra uma Maldição de Grau 4. A ficha é "congelada" na montagem; sem ficha, usa atributos zerados. */
-export function iniciarTreino(db, canal, dono, { nomeDiscord, modoTeste = false } = {}) {
+export function iniciarTreino(db, canal, dono, { nomeDiscord, modoTeste = false, arvore = null } = {}) {
+  if (arvore && !ARVORES_DE_TESTE[arvore]) throw new ErroDeCombate('Árvore de teste desconhecida.');
   return transacao(db, () => {
     if (getCombate(db, canal)) throw new ErroDeCombate('Já existe uma luta neste canal.');
     if (getCombateDoJogador(db, dono)) throw new ErroDeCombate('Você já está em outra luta. Termine ou fuja dela primeiro.');
     const ficha = getFicha(db, dono);
     const atributos = ficha?.atributos ?? {};
     const habilidades = new Set(habilidadesDe(ficha?.tecnica));
-    if (modoTeste) for (const id of ['azul', 'vermelho', 'punho_energia']) habilidades.add(id);
+    const teste = arvore ? ARVORES_DE_TESTE[arvore] : null;
+    if (teste) for (const id of teste.habilidades) habilidades.add(id);
+    else if (modoTeste) for (const id of ['azul', 'vermelho', 'punho_energia']) habilidades.add(id);
+    // Ponte site → bot: o que o jogador COMPROU no site e o combate já sabe executar entra no kit (no modo de teste, a árvore inteira já entrou).
+    const compradas = compradasParaCombate(db, dono);
+    for (const id of compradas.habilidades) habilidades.add(id);
+    const passivas = teste?.passivas ?? compradas.passivas;
+    let vidaMax = ficha ? derivados(ficha).vidaMax : 100;
+    if (passivas.includes('corpo_macico')) vidaMax = Math.round(vidaMax * (1 + PUNHOS.corpoMacico.vidaPct / 100));
     const estado = criarCombate({
       jogador: {
         id: dono, nome: ficha?.name ?? nomeDiscord ?? 'Feiticeiro', emoji: '🔷',
-        vidaMax: ficha ? derivados(ficha).vidaMax : 100, atributos, habilidades: [...habilidades],
+        vidaMax, atributos, habilidades: [...habilidades], passivas,
       },
       inimigo: { ...MALDICAO_GRAU4, ataque: MALDICAO_GRAU4.ataque },
     });

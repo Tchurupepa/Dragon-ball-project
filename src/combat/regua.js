@@ -1,7 +1,7 @@
 // A régua de balanceamento aplicada a uma habilidade ou a uma árvore. PURA: lê REGUA de balance.js e o descritor `regua`
 // (dano, efeitos, puxa/empurra, colisão, área, buff). Não escreve número: só mede e avisa.
 // Todo aviso começa com uma [etiqueta] (custo, pico, pct, dpe, buff, area, rank, pontos, requisito) para o teste registrar exceções.
-import { KOKUSEN, MOV_BASE, MOV_MAX, POOL_EA, PUNHO_ENERGIA, QUEIMADURA, REGUA, SANGRAMENTO } from './balance.js';
+import { KOKUSEN, MOV_BASE, MOV_MAX, POOL_EA, QUEIMADURA, REGUA, SANGRAMENTO } from './balance.js';
 
 /** Soma escalonada por faixas: [[ate, taxa], ...]. */
 function porFaixas(x, faixas) {
@@ -53,10 +53,20 @@ export function auditar(h) {
   const r = h.regua;
   const avisos = [];
   const nivel = h.nivel ?? 1;
+  if (r.semDano && r.acao === 'reacao') {
+    // reação defensiva sem dano (bloqueio, barreira): vale a régua da reação
+    const teto = (POOL_EA * REGUA.reacao.custoMaxPctPool) / 100;
+    if (h.custo > teto) avisos.push(`[reacao] reação custa ${h.custo}, acima de ${teto} (${REGUA.reacao.custoMaxPctPool}% do pool)`);
+    if (h.recarga < REGUA.reacao.recargaMin) avisos.push(`[reacao] reação com recarga ${h.recarga}, abaixo de ${REGUA.reacao.recargaMin}`);
+    return { id: h.id, rank: rankDe(0, false, nivel), custo: h.custo, sugerido: null, pico: null, danoPorEnergia: null, avisos };
+  }
   if (r.semDano) {
     const teto = custoMaxBuff(r.acao);
     if (h.custo > teto) avisos.push(`[buff] buff sem dano custa ${h.custo}, acima de ${teto} (${REGUA.buffSemDano.custoMaxPctPool}% do pool x ação)`);
-    if (h.recarga < REGUA.buffSemDano.recargaMin) avisos.push(`[buff] buff sem dano com recarga ${h.recarga}, abaixo de ${REGUA.buffSemDano.recargaMin}`);
+    // modo com manutenção (paga por turno) não tem recarga: o que limita é a manutenção, que tem de ser menor que a ativação
+    if (r.manutencao !== undefined) {
+      if (r.manutencao >= h.custo) avisos.push(`[buff] manutenção ${r.manutencao} por turno não pode ser maior ou igual à ativação (${h.custo})`);
+    } else if (h.recarga < REGUA.buffSemDano.recargaMin) avisos.push(`[buff] buff sem dano com recarga ${h.recarga}, abaixo de ${REGUA.buffSemDano.recargaMin}`);
     return { id: h.id, rank: rankDe(0, false, nivel), custo: h.custo, sugerido: null, pico: null, danoPorEnergia: null, avisos };
   }
   if (r.dominio) {
@@ -129,7 +139,18 @@ export function auditarArvore(arvore) {
     const escada = n.tipo === 'linhagem' || (n.tipo === 'passiva' && arvore.precoPassiva === 'escada');
     const esperado = n.tipo === 'raiz' ? REGUA.pontos.raiz : escada ? profundidade(n) + 1 : n.tipo === 'passiva' ? REGUA.pontos.passiva : REGUA.pontos[base.rank];
     const naFaixa = (n.tipo === 'linhagem' || (n.tipo === 'passiva' && arvore.precoPassiva === 'faixa')) && n.pontos >= REGUA.pontos.passiva && n.pontos <= profundidade(n) + 1;
-    if (n.pontos !== esperado && !naFaixa) avisos.push(`[pontos] custa ${n.pontos}, a régua pede ${esperado}${base.rank ? ` (rank ${base.rank})` : ''}`);
+    // passiva com movimento PERMANENTE (1,5 ponto por casa) ou que REGENERA EA por rodada (1 ponto a cada 2 de EA): tem um preço MÍNIMO,
+    // aceito mesmo acima do preço comum da passiva
+    const movPerm = (n.bonus ?? []).filter((b) => b.janela === 'perm').reduce((s, b) => s + (b.movCasas ?? 0), 0);
+    const regen = (n.bonus ?? []).filter((b) => ['perm', 'cond'].includes(b.janela)).reduce((s, b) => s + (b.eaPorRodada ?? 0), 0);
+    const precoMov = movPerm ? Math.ceil(movPerm * REGUA.movimentoPontosPorCasa) : 0;
+    const precoRegen = regen ? Math.ceil(regen / REGUA.eaPorRodadaPorPonto) : 0;
+    const precoMin = Math.max(precoMov, precoRegen);
+    if (precoMin && n.pontos < precoMin) {
+      avisos.push(`[pontos] ${precoMov >= precoRegen ? `movimento permanente de ${movPerm} casa(s)` : `regeneração de ${regen} de EA por rodada`} custa no mínimo ${precoMin}, não ${n.pontos}`);
+    }
+    const noPrecoMov = precoMin > 0 && n.pontos >= precoMin && n.pontos <= Math.max(precoMin, esperado);
+    if (n.pontos !== esperado && !naFaixa && !noPrecoMov) avisos.push(`[pontos] custa ${n.pontos}, a régua pede ${esperado}${base.rank ? ` (rank ${base.rank})` : ''}`);
     if (base.rank && n.rank && n.rank !== base.rank) avisos.push(`[rank] declarado ${n.rank}, a régua mede ${base.rank}`);
     const soma = [...caminho(n)].reduce((s, id) => s + porId[id].pontos, 0);
     if (n.requisito < soma) avisos.push(`[requisito] exige ${n.requisito}, mas o caminho custa ${soma}`);
@@ -164,7 +185,21 @@ export function auditarBonus(arvore) {
   // o pior caso é o MAIOR total entre os cenários possíveis (arma e punhos nunca estão juntos no mesmo golpe).
   const maxJanela = (campo) => Math.max(0, ...bonus.filter((b) => ['cond', 'burst'].includes(b.janela)).map((b) => b[campo] ?? 0)); // a maior janela isolada
   const cenarios = ['arma', 'punhos', 'shikigami'].flatMap((e) => ['single', 'multi'].flatMap((a) => ['melee', 'ranged'].map((d) => new Set([e, a, d]))));
-  const danoNoCenario = (c) => bonus.filter((b) => ['perm', 'cond'].includes(b.janela) && (b.so ?? []).every((t) => c.has(t))).reduce((s, b) => s + (b.danoPct ?? 0), 0);
+  // Bônus com o mesmo `grupo` se SUBSTITUEM (vale o maior); os demais somam.
+  const somaGrupos = (lista, campo) => {
+    const grupos = new Map();
+    let total = 0;
+    for (const b of lista) {
+      const v = b[campo] ?? 0;
+      if (b.grupo) grupos.set(b.grupo, Math.max(grupos.get(b.grupo) ?? 0, v));
+      else total += v;
+    }
+    return total + [...grupos.values()].reduce((s, v) => s + v, 0);
+  };
+  const ativos = bonus.filter((b) => ['perm', 'cond'].includes(b.janela));
+  // Camada BASE (árvore Energia Amaldiçoada, aberta a todos): MULTIPLICA o pacote do clã (decisão do dono, 29/11/2026), então não entra na soma do pacote.
+  const daBase = (b) => b.camada === 'base';
+  const danoNoCenario = (c) => somaGrupos(ativos.filter((b) => !daBase(b) && (b.so ?? []).every((t) => c.has(t))), 'danoPct');
   const T = REGUA.tetos;
   const info = {
     descontoPerm: soma(['perm'], 'descontoPct'),
@@ -190,10 +225,19 @@ export function auditarBonus(arvore) {
     queimaduraMaxTotal: (QUEIMADURA.danoPorTurno + soma(['perm'], 'queimDanoExtra')) * QUEIMADURA.teto, // DoT cheio até o teto de turnos
     danoPerm: soma(['perm'], 'danoPct'),
     danoCond: Math.max(...cenarios.map(danoNoCenario)),
+    danoBase: somaGrupos(ativos.filter(daBase), 'danoPct'), // Output Amaldiçoado: multiplica o pacote
+    danoFisico: somaGrupos(ativos, 'danoFisicoPct'), // Reforço de Energia: dano físico (o II substitui o I); também multiplica
+    // com o pacote do clã: (1 + pacote) x (1 + camada base) - 1, em %
+    danoTecnicaTotal: Math.round(((1 + Math.max(...cenarios.map(danoNoCenario)) / 100) * (1 + somaGrupos(ativos.filter(daBase), 'danoPct') / 100) - 1) * 100),
+    danoFisicoTotal: Math.round(((1 + Math.max(...cenarios.map(danoNoCenario)) / 100) * (1 + somaGrupos(ativos, 'danoFisicoPct') / 100) - 1) * 100),
     vidaPct: soma(['perm'], 'vidaPct'),
     kokusenPermPp: soma(['perm'], 'kokusenPp'),
     // pior caso: base do Punho + estado Kokusen (bônus cheio) + tudo da linhagem somado
-    kokusenPico: PUNHO_ENERGIA.kokusenChance + KOKUSEN.chanceBonus + soma(['perm', 'cond', 'burst'], 'kokusenPp') + soma(['perm', 'cond', 'burst'], 'kokusenCondPp'),
+    // pior caso com TUDO ligado: base do feiticeiro + estado Kokusen (bônus cheio) + passivas. O motor corta em KOKUSEN.chanceMax.
+    kokusenPicoSemTeto: KOKUSEN.chanceBase + KOKUSEN.chanceBonus + soma(['perm', 'cond', 'burst'], 'kokusenPp') + soma(['perm', 'cond', 'burst'], 'kokusenCondPp'),
+    kokusenPico: Math.min(KOKUSEN.chanceMax, KOKUSEN.chanceBase + KOKUSEN.chanceBonus + soma(['perm', 'cond', 'burst'], 'kokusenPp') + soma(['perm', 'cond', 'burst'], 'kokusenCondPp')),
+    // lint: o permanente + a MAIOR janela isolada (o estado Kokusen, ou uma janela da passiva) cabe no teto; juntas o motor corta
+    kokusenSolo: KOKUSEN.chanceBase + soma(['perm'], 'kokusenPp') + Math.max(KOKUSEN.chanceBonus, maxJanela('kokusenPp'), maxJanela('kokusenCondPp')),
   };
   const avisos = [];
   if (info.descontoPerm > T.descontoEaPassivo) avisos.push(`[desconto] descontos de EA permanentes somam ${info.descontoPerm}%, acima de ${T.descontoEaPassivo}%`);
@@ -208,8 +252,10 @@ export function auditarBonus(arvore) {
   if (info.queimaduraMaxTotal > alvoUnicoDoNivel(99)) avisos.push(`[queimadura] Queimadura cheia soma ${info.queimaduraMaxTotal}, acima do maior golpe de alvo único (${alvoUnicoDoNivel(99)})`);
   if (info.sangramentoMaxTotal > alvoUnicoDoNivel(99)) avisos.push(`[sangramento] Sangramento cheio soma ${info.sangramentoMaxTotal}, acima do maior golpe de alvo único (${alvoUnicoDoNivel(99)})`);
   if (info.energiaMaxPontos > T.energiaPontos) avisos.push(`[energia] EA máxima soma +${info.energiaMaxPontos}, acima de ${T.energiaPontos}`);
+  if (info.danoBase > T.danoMesmoGolpe) avisos.push(`[dano] camada base soma ${info.danoBase}%, acima de ${T.danoMesmoGolpe}%`);
+  if (info.danoFisico > T.danoMesmoGolpe) avisos.push(`[dano] dano físico soma ${info.danoFisico}%, acima de ${T.danoMesmoGolpe}%`);
   if (info.danoCond > T.danoMesmoGolpe) avisos.push(`[dano] bônus de dano soma ${info.danoCond}%, acima de ${T.danoMesmoGolpe}%`);
-  if (info.kokusenPico > KOKUSEN.chanceMax) avisos.push(`[kokusen] chance de Kokusen chega a ${info.kokusenPico}%, acima do teto ${KOKUSEN.chanceMax}%`);
+  if (info.kokusenSolo > KOKUSEN.chanceMax) avisos.push(`[kokusen] chance de Kokusen (permanente + a maior janela) chega a ${info.kokusenSolo}%, acima do teto ${KOKUSEN.chanceMax}%`);
   return { info, avisos };
 }
 

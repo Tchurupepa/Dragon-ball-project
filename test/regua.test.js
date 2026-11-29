@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import * as B from '../src/combat/balance.js';
 import { ATAQUE_BASICO, KOKUSEN, MOV_BASE, NANAMI, RATIO, REGUA } from '../src/combat/balance.js';
 import { ARVORE_CORAGEM } from '../src/combat/arvores/coragem.js';
+import { ARVORE_ENERGIA } from '../src/combat/arvores/energia.js';
+import { ARVORE_HANAMI } from '../src/combat/arvores/hanami.js';
+import { ARVORE_JOGO } from '../src/combat/arvores/jogo.js';
 import { ARVORE_KAMO } from '../src/combat/arvores/kamo.js';
 import { ARVORE_NANAMI } from '../src/combat/arvores/nanami.js';
 import { ARVORE_PUNHOS } from '../src/combat/arvores/punhos.js';
@@ -142,7 +145,7 @@ test('pacotes do clã (técnica + linhagem somadas): dano do mesmo golpe <= 40%,
   assert.equal(auditarPacote([ARVORE_RATIO, ARVORE_NANAMI]).info.descontoComBurst, 30);
   assert.ok(NANAMI.expedienteEncerrado.descontoPct + auditarBonus(ARVORE_NANAMI).info.descontoPerm <= REGUA.custo.descontoTeto * 100);
   assert.ok(RATIO.laminaCega.danoArmaPct + RATIO.votoHoraExtra.danoPct + NANAMI.horaExtra.danoPct <= REGUA.tetos.danoMesmoGolpe);
-  const nomes = [...ARVORE_RATIO.nos, ...ARVORE_NANAMI.nos, ...ARVORE_ZENIN.nos, ...ARVORE_CORAGEM.nos, ...ARVORE_PUNHOS.nos, ...ARVORE_SOMBRAS.nos, ...ARVORE_KAMO.nos, ...ARVORE_SANGUE.nos].map((n) => n.nome);
+  const nomes = [...ARVORE_RATIO.nos, ...ARVORE_NANAMI.nos, ...ARVORE_ZENIN.nos, ...ARVORE_CORAGEM.nos, ...ARVORE_PUNHOS.nos, ...ARVORE_SOMBRAS.nos, ...ARVORE_KAMO.nos, ...ARVORE_SANGUE.nos, ...ARVORE_JOGO.nos, ...ARVORE_HANAMI.nos, ...ARVORE_ENERGIA.nos].map((n) => n.nome);
   assert.equal(new Set(nomes).size, nomes.length, 'nome de nó repetido');
 });
 
@@ -280,6 +283,116 @@ test('Kamo: lido ao pé da letra (Reserva Rubra após Coagulação, Sangue por E
   assert.deepEqual(ruins, ['reserva_rubra', 'pulso_de_combate', 'ferida_profunda', 'sangue_por_energia']);
 });
 
+test('árvore Jogo (Desastre de Fogo): 23 pontos enviados + topo PROPOSTO de 10 = 33; custos e requisitos batem com a régua', () => {
+  const a = auditarArvore(ARVORE_JOGO);
+  assert.equal(a.totalPontos, ARVORE_JOGO.totalDeclarado, 'os 33 do cabeçalho');
+  assert.deepEqual(ARVORE_JOGO.proposta, ['montanha_em_chamas'], 'único nó escrito pela régua; trocar quando o dono enviar o dele');
+  for (const n of a.nos) assert.deepEqual(n.avisos, [], `${n.id}: ${n.avisos.join('; ')}`);
+  assert.deepEqual(a.nos.map((n) => n.soma), [1, 2, 3, 4, 5, 8, 12, 18, 28]);
+  const porId = Object.fromEntries(a.nos.map((n) => [n.id, n]));
+  assert.deepEqual([porId.raio_de_calor, porId.insetos_de_brasa, porId.mini_vulcao, porId.maos_de_lava, porId.meteoro_maximo].map((n) => n.sugerido), [16, 19, 21, 29, 39], 'os custos do dono');
+  assert.equal(porId.meteoro_maximo.rank, 'A');
+  assert.equal(porId.montanha_em_chamas.rank, 'S');
+  assert.equal(porId.montanha_em_chamas.sugerido, 59, 'área x1,15, acerto garantido x1,4 e uso único -10%');
+  const { info, avisos } = auditarBonus(ARVORE_JOGO);
+  assert.deepEqual(avisos, []);
+  assert.equal(info.movPerm, 2, 'Propulsão de Brasa: base 3 + 2 = 5, exatamente o máximo');
+  assert.equal(info.reducaoCond, 20, 'Cabeça Vulcânica, só contra fogo');
+});
+
+// Exceções APROVADAS na árvore Energia (preço do dono acima da régua; só encarece, nunca barateia). Data e motivo sempre.
+const EXCECOES_ENERGIA = {
+  // 29/11/2026: o dono cobra 2 pontos; a régua pede 1 (rank D). Mantido: quem paga mais não quebra o equilíbrio.
+  bloqueio_de_energia_1: ['[pontos]'],
+  explosao_de_energia: ['[pontos]'],
+};
+
+test('árvore Energia Amaldiçoada (base, paga Reserva CE): 46 pontos, requisitos do dono ≥ soma do caminho, reação e modos conforme a régua', () => {
+  const a = auditarArvore(ARVORE_ENERGIA);
+  assert.equal(a.totalPontos, 46, '26 do Controle + 20 do Output');
+  for (const n of a.nos) {
+    const reprovados = n.avisos.filter((t) => !(EXCECOES_ENERGIA[n.id] ?? []).some((e) => t.startsWith(e)));
+    assert.deepEqual(reprovados, [], `${n.id}: ${reprovados.join('; ')}`);
+    assert.ok(ARVORE_ENERGIA.nos.find((x) => x.id === n.id).requisito >= n.soma, `${n.id}: o requisito do dono nunca fica abaixo do caminho`);
+  }
+  assert.deepEqual(a.nos.map((n) => n.soma), [1, 2, 4, 6, 8, 12, 16, 20, 26, 6, 8, 10, 14, 18, 24]);
+  assert.deepEqual(ARVORE_ENERGIA.nos.map((n) => n.requisito), [1, 2, 4, 6, 8, 16, 20, 24, 30, 6, 8, 16, 20, 24, 30], 'os requisitos de Energia que o dono escreveu');
+  const porId = Object.fromEntries(a.nos.map((n) => [n.id, n]));
+  assert.deepEqual(porId.bloqueio_de_energia_1.avisos.filter((t) => t.startsWith('[reacao]')), [], 'Bloqueio: 15 EA e recarga 2 cabem na reação');
+  assert.equal(porId.explosao_de_energia.sugerido, 20, 'ação bônus x1,3; área x1,15; empurrão 2 casas');
+  assert.equal(porId.golpe_amaldicoado.sugerido, 27);
+  assert.equal(porId.reforco_de_energia_2.rank, 'B', 'nível 15 = rank B = 4 pontos');
+});
+
+test('Energia: bônus em grupo se substituem (Output 5 → 20 → 35 vale 35, não 60) e o dano físico do Reforço II substitui o do I', () => {
+  const { info, avisos } = auditarBonus(ARVORE_ENERGIA);
+  assert.deepEqual(avisos, []);
+  assert.equal(info.danoBase, 35, 'Output: o maior do grupo, na camada base');
+  assert.equal(info.danoCond, 0, 'a camada base não entra na soma do pacote do clã');
+  assert.equal(info.danoFisico, 27, 'Reforço II 15 + Controle Perfeito 12');
+  assert.equal(info.esquivaPerm, 4, 'Marco de Energia (era 5)');
+  assert.equal(info.descontoPerm, 5, 'Faíscas Negras II');
+  const somando = { nos: ARVORE_ENERGIA.nos.map((n) => ({ ...n, bonus: (n.bonus ?? []).map(({ grupo, ...b }) => b) })) };
+  assert.equal(auditarBonus(somando).info.danoBase, 60, 'se somassem: 5 + 20 + 35');
+  assert.ok(auditarBonus(somando).avisos.some((t) => t.startsWith('[dano]')), '60% passaria do teto de 40% da camada');
+});
+
+test('DECIDIDO (dono, 29/11/2026): o Output MULTIPLICA o pacote do clã; cada camada tem o seu teto de 40% e a esquiva permanente fecha em 12', () => {
+  for (const [nome, arvores, pacote, tecnica, fisico] of [
+    ['Nanami', [ARVORE_RATIO, ARVORE_NANAMI], 40, 89, 78],
+    ['Zenin + Punhos', [ARVORE_PUNHOS, ARVORE_ZENIN], 40, 89, 78],
+    ['Kamo', [ARVORE_SANGUE, ARVORE_KAMO], 25, 69, 59],
+  ]) {
+    const { info, avisos } = auditarPacote([...arvores, ARVORE_ENERGIA]);
+    assert.deepEqual(avisos, [], `${nome}: ${avisos.join('; ')}`);
+    assert.equal(info.danoCond, pacote, `${nome}: o pacote do clã`);
+    assert.equal(info.danoTecnicaTotal, tecnica, `${nome}: (1 + pacote) x (1 + 35%) - 1`);
+    assert.equal(info.danoFisicoTotal, fisico, `${nome}: (1 + pacote) x (1 + 27%) - 1`);
+  }
+  assert.equal(auditarPacote([ARVORE_PUNHOS, ARVORE_ZENIN, ARVORE_ENERGIA]).info.esquivaPerm, 12, 'Reflexos Zenin 8 + Marco 4');
+  assert.equal(auditarPacote([ARVORE_RATIO, ARVORE_NANAMI, ARVORE_ENERGIA]).info.kokusenPicoSemTeto, 46.5, 'tudo ligado passa de 40%; o motor corta');
+  assert.equal(auditarPacote([ARVORE_RATIO, ARVORE_NANAMI, ARVORE_ENERGIA]).info.kokusenPico, 40);
+});
+
+test('árvore Hanami (Desastre de Plantas): 32 pontos, requisitos = soma do caminho, custos e ranks da régua', () => {
+  const a = auditarArvore(ARVORE_HANAMI);
+  assert.equal(a.totalPontos, ARVORE_HANAMI.totalDeclarado, 'os 32 do cabeçalho');
+  for (const n of a.nos) assert.deepEqual(n.avisos, [], `${n.id}: ${n.avisos.join('; ')}`);
+  assert.deepEqual(a.nos.map((n) => n.soma), [1, 2, 2, 4, 6, 5, 5, 9, 9, 27]);
+  const porId = Object.fromEntries(a.nos.map((n) => [n.id, n]));
+  assert.deepEqual(
+    ['espeto_de_madeira', 'campo_de_flores', 'raizes', 'broto_amaldicoado', 'monstro_de_madeira', 'galhos_prisioneiros', 'floresta_amaldicoada'].map((id) => porId[id].sugerido),
+    [14, 15, 20, 24, 26, 28, 44], 'os custos do dono (Broto 23,5 e Galhos 27,5 arredondam para cima)',
+  );
+  assert.equal(porId.floresta_amaldicoada.rank, 'S', 'área x1,15: 38 x 1,15 = 43,7');
+  assert.equal(porId.floresta_amaldicoada.sugerido, 44, 'com -10% por exigir o Campo de Flores ativo');
+  const { info, avisos } = auditarBonus(ARVORE_HANAMI);
+  assert.deepEqual(avisos, []);
+  assert.equal(info.eaPorRodada, 6, 'Oferenda de Flores: máx. 6 por rodada');
+});
+
+test('Hanami: a régua pega o Campo de Flores a 8 de dano (0,53 de dano por EA, abaixo do piso de 0,6)', () => {
+  const antes = auditar({ ...ARVORE_HANAMI.nos.find((n) => n.id === 'campo_de_flores'), regua: { ...ARVORE_HANAMI.nos.find((n) => n.id === 'campo_de_flores').regua, dano: 8 } });
+  assert.ok(antes.avisos.some((t) => t.startsWith('[dpe]')), antes.avisos.join('; '));
+  assert.ok(antes.danoPorEnergia < REGUA.danoPorEnergia.min);
+});
+
+test('passiva que regenera EA por rodada custa no mínimo 1 ponto a cada 2 de EA (Oferenda +6 = 3, Reserva Rubra +3 = 2)', () => {
+  const nova = (pontos) => ({ ...ARVORE_HANAMI, nos: ARVORE_HANAMI.nos.map((n) => (n.id === 'oferenda_de_flores' ? { ...n, pontos } : n)) });
+  const avisos = (pontos) => auditarArvore(nova(pontos)).nos.find((n) => n.id === 'oferenda_de_flores').avisos;
+  assert.deepEqual(avisos(3), []);
+  assert.ok(avisos(2).some((t) => t.includes('regeneração de 6 de EA por rodada custa no mínimo 3')), 'barato demais para +6 de EA por rodada');
+  assert.deepEqual(auditarArvore(ARVORE_KAMO).nos.find((n) => n.id === 'reserva_rubra').avisos, [], 'Reserva Rubra +3 por rodada: 3 pontos');
+});
+
+test('movimento permanente custa no mínimo 1,5 ponto por casa (Passo Treinado +1 = 2, Propulsão +2 = 3)', () => {
+  const nova = (pontos) => ({ ...ARVORE_JOGO, nos: ARVORE_JOGO.nos.map((n) => (n.id === 'propulsao_de_brasa' ? { ...n, pontos } : n)) });
+  const avisos = (pontos) => auditarArvore(nova(pontos)).nos.find((n) => n.id === 'propulsao_de_brasa').avisos;
+  assert.deepEqual(avisos(3), []);
+  assert.ok(avisos(2).some((t) => t.includes('no mínimo 3')), 'barato demais para +2 casas');
+  assert.deepEqual(auditarArvore(ARVORE_ZENIN).nos.find((n) => n.id === 'passo_treinado').avisos, [], 'Passo Treinado: +1 casa por 2 pontos');
+});
+
 test('requisito secundário: Força nos golpes pesados da Ratio, Maestria em Armas nas técnicas de arma; valor = soma do caminho ÷ 3 e cabe no orçamento', () => {
   const exige = (arv) => Object.fromEntries(auditarArvore(arv).nos.filter((n) => Object.keys(n.exige).length).map((n) => [n.id, n.exige]));
   assert.deepEqual(exige(ARVORE_RATIO), { corte_membro: { forca: 2 }, corte_tronco: { forca: 3 }, colapso: { forca: 7 }, colapso_total: { forca: 12 } });
@@ -306,7 +419,7 @@ test('Coragem Ardente: nós em standby marcados (Queimadura/debuffs e reação)'
 });
 
 test('Kokusen: a chance total nunca passa do teto, mesmo com bônus absurdo', () => {
-  const j = { status: [{ id: 'punho', turnos: 3 }, { id: 'kokusen', turnos: 3, acertos: -500 }] };
+  const j = { lado: 'jogador', status: [{ id: 'punho', turnos: 3 }, { id: 'kokusen', turnos: 3, acertos: -500 }] };
   assert.equal(chanceKokusen(j), KOKUSEN.chanceMax);
 });
 

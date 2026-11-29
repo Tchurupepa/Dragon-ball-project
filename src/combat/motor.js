@@ -2,7 +2,7 @@
 // Toda recusa acontece ANTES de cobrar. Todo dano passa por UM funil (`causarDano`), que grava a fonte.
 import { randomUUID } from 'node:crypto';
 import {
-  AGILIDADE_POR_MOV, ATAQUE_BASICO, BLACK_FLASH, GRID, KOKUSEN, MOV_MAX, PUNHO_ENERGIA, MOV_BASE, POOL_EA, POOL_STAMINA, RECUPERAR_EA, RECUPERAR_STAMINA, SESSION_VERSION,
+  AGILIDADE_POR_MOV, ATAQUE_BASICO, BLACK_FLASH, GRID, KOKUSEN, MOV_MAX, PUNHO_ENERGIA, PUNHOS, MOV_BASE, POOL_EA, POOL_STAMINA, RECUPERAR_EA, RECUPERAR_STAMINA, SESSION_VERSION,
 } from './balance.js';
 import { custoDoPasso, distancia, livre } from './grid.js';
 import { HABILIDADES } from './tecnicas.js';
@@ -12,12 +12,12 @@ export class ErroDeCombate extends Error {}
 const LIMITE_LOG = 14;
 
 /** Monta um participante. `atributos` vem da ficha (ou do NPC); `habilidades` são ids de HABILIDADES. */
-export function criarParticipante({ id, nome, lado, emoji, vidaMax, atributos = {}, habilidades = [], ataque = null, pos }) {
+export function criarParticipante({ id, nome, lado, emoji, vidaMax, atributos = {}, habilidades = [], passivas = [], ataque = null, pos }) {
   const agi = atributos.agilidade ?? 0;
   const movMax = Math.min(MOV_MAX, MOV_BASE + Math.floor(agi / AGILIDADE_POR_MOV));
   return {
     id, nome, lado, emoji, hp: vidaMax, hpMax: vidaMax, ea: POOL_EA, eaMax: POOL_EA, stamina: POOL_STAMINA, staminaMax: POOL_STAMINA, pos: { ...pos },
-    atr: { ...atributos }, habilidades: [...habilidades], ataque, recargas: {}, status: [],
+    atr: { ...atributos }, habilidades: [...habilidades], passivas: [...passivas], temp: 0, ataque, recargas: {}, status: [],
     movMax, mov: movMax, movidas: 0, usouComum: false, dmgFrom: {},
   };
 }
@@ -68,6 +68,11 @@ function causarDano(e, atacante, alvo, bruto, rotulo) {
   alvo.dmgFrom[atacante.id] = (alvo.dmgFrom[atacante.id] ?? 0) + valor;
   registrar(e, `   ${rotulo}: **${valor}** de dano em **${alvo.nome}** (${alvo.hp}/${alvo.hpMax})`);
   if (alvo.hp <= 0) registrar(e, `☠️ **${alvo.nome}** foi derrotado.`);
+  // Temperamento Explosivo (Zenin · Punhos Mísseis): cada vez que recebe dano, os próximos ataques da árvore ganham +5% (até 3 vezes)
+  else if (alvo.passivas?.includes('temperamento_explosivo') && (alvo.temp ?? 0) < PUNHOS.temperamento.acumulos) {
+    alvo.temp = (alvo.temp ?? 0) + 1;
+    registrar(e, `   🔥 **${alvo.nome}** se enfurece (Temperamento ${alvo.temp}/${PUNHOS.temperamento.acumulos}).`);
+  }
   return valor;
 }
 
@@ -83,12 +88,15 @@ function passo(e, ator, dx, dy) {
   ator.movidas += 1;
 }
 
-/** Chance (em %) de o golpe virar Kokusen: só com Punho de Energia ativo; o estado Kokusen soma um bônus que cai a cada acerto. */
+/**
+ * Chance (em %) de o golpe virar Kokusen. Todo FEITICEIRO (lado do jogador) tem a sua base (`kokusenBase`, padrão KOKUSEN.chanceBase); somam-se os
+ * bônus das passivas (`kokusenBonusPp`) e o do estado Kokusen (cai a cada acerto). Nunca passa de KOKUSEN.chanceMax. Maldições não dão Kokusen.
+ */
 export function chanceKokusen(ator) {
-  if (!ator.status.some((s) => s.id === 'punho')) return 0;
+  if (ator.lado !== 'jogador') return 0;
   const k = ator.status.find((s) => s.id === 'kokusen');
-  const bonus = k ? Math.max(0, KOKUSEN.chanceBonus - KOKUSEN.chanceDecai * k.acertos) : 0;
-  return Math.min(KOKUSEN.chanceMax, PUNHO_ENERGIA.kokusenChance + bonus);
+  const estado = k ? Math.max(0, KOKUSEN.chanceBonus - KOKUSEN.chanceDecai * k.acertos) : 0;
+  return Math.min(KOKUSEN.chanceMax, (ator.kokusenBase ?? KOKUSEN.chanceBase) + (ator.kokusenBonusPp ?? 0) + estado);
 }
 
 function ataqueBasico(e, ator, rng = Math.random) {
@@ -137,7 +145,12 @@ function usarHabilidade(e, ator, id) {
   ator.ea -= hab.custo;
   ator.usouComum = true;
   ator.recargas[id] = hab.recarga;
-  hab.executar({ estado: e, ator, alvo, dano: (a, bruto, rotulo) => causarDano(e, ator, a, bruto, rotulo), log: (t) => registrar(e, t) });
+  // bônus de dano da passiva Temperamento Explosivo vale só para técnicas da árvore Punhos Mísseis
+  const furia = hab.arvore === 'punhos' && ator.passivas?.includes('temperamento_explosivo') ? (ator.temp ?? 0) * PUNHOS.temperamento.danoPctPorAcerto : 0;
+  if (furia) registrar(e, `🔥 Temperamento Explosivo: +${furia}% de dano.`);
+  hab.executar({
+    estado: e, ator, alvo, dano: (a, bruto, rotulo) => causarDano(e, ator, a, bruto * (1 + furia / 100), rotulo), log: (t) => registrar(e, t),
+  });
 }
 
 function recuperar(e, ator) {

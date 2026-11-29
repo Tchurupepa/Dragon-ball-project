@@ -5,8 +5,10 @@ import * as B from '../src/combat/balance.js';
 import { agir, fugir, getCombate, iniciarTreino } from '../src/combat/combate-service.js';
 import { telaCombate, telaFim } from '../src/combat/combate-ui.js';
 import { distancia } from '../src/combat/grid.js';
-import { ErroDeCombate, aplicar, ativoDe, chanceKokusen, criarCombate, porId } from '../src/combat/motor.js';
-import { HABILIDADES, regrasDe } from '../src/combat/tecnicas.js';
+import { ARVORE_PUNHOS } from '../src/combat/arvores/punhos.js';
+import { ErroDeCombate, aplicar, ativoDe, chanceKokusen, criarCombate, criarParticipante, porId } from '../src/combat/motor.js';
+import { auditar } from '../src/combat/regua.js';
+import { ARVORES_DE_TESTE, HABILIDADES, regrasDe } from '../src/combat/tecnicas.js';
 import { migrate } from '../src/db/migrations.js';
 import { confirmarFicha, getFicha, iniciarRascunho } from '../src/rpg/ficha-service.js';
 import { medir } from '../src/ui/limites.js';
@@ -170,11 +172,12 @@ const comPunho = () => {
   return aplicar(e, { tipo: 'passar' });
 };
 
-test('balance: Punho de Energia e Kokusen travados', () => {
-  assert.deepEqual(B.PUNHO_ENERGIA, { custo: 15, recarga: 5, alcance: 99, turnos: 4, forcaPct: 30, kokusenChance: 0.5 });
-  assert.deepEqual(B.KOKUSEN, { mult: 2, turnos: 4, eaPct: 5, chanceBonus: 20, chanceDecai: 5, danoPct: 10, chanceMax: 40 });
+test('balance: Punho de Energia e Kokusen travados (chance base é de CADA feiticeiro; dano x2,5)', () => {
+  assert.deepEqual(B.PUNHO_ENERGIA, { custo: 15, recarga: 5, alcance: 99, turnos: 4, forcaPct: 30 });
+  assert.deepEqual(B.KOKUSEN, { mult: 2.5, turnos: 4, eaPct: 5, chanceBonus: 20, chanceDecai: 5, danoPct: 10, chanceMax: 40, chanceBase: 0.5 });
   assert.ok(B.PUNHO_ENERGIA.custo <= B.POOL_EA);
-  assert.match(regrasDe('punho_energia'), /0\.5% de chance de Kokusen/);
+  assert.match(regrasDe('punho_energia'), /Kokusen: dano x2\.5/);
+  assert.doesNotMatch(regrasDe('punho_energia'), /chance de Kokusen por golpe/, 'a chance base não é mais do Punho');
 });
 
 test('Punho de Energia: cobra EA, vira buff de +30% no ataque básico e expira em 3 turnos de ataque', () => {
@@ -191,25 +194,31 @@ test('Punho de Energia: cobra EA, vira buff de +30% no ataque básico e expira e
   assert.ok(!porId(e, 'j').status.some((s) => s.id === 'punho'), 'acabou depois de 3 turnos de ataque');
 });
 
-test('Kokusen: só com Punho ativo; sem o buff a chance é 0 mesmo com rng favorável', () => {
+test('Kokusen: todo feiticeiro tem a sua chance base (com ou sem Punho); a Maldição nunca dá Kokusen', () => {
   const sem = poe(novo(PUNHO), { x: 1, y: 3 }, { x: 2, y: 3 });
+  assert.equal(chanceKokusen(porId(sem, 'j')), B.KOKUSEN.chanceBase, 'sem Punho a chance base já vale');
   const r = aplicar(sem, { tipo: 'atacar' }, sempre);
-  assert.equal(inimigo(sem).hp - inimigo(r).hp, B.ATAQUE_BASICO.dano);
-  assert.ok(!r.log.some((l) => l.includes('KOKUSEN')));
-  const com = aplicar(comPunho(), { tipo: 'atacar' }, nunca);
-  assert.ok(!com.log.some((l) => l.includes('KOKUSEN')), 'rng alto: sem Kokusen');
+  assert.ok(r.log.some((l) => l.includes('KOKUSEN')), 'rng 0 cai no Kokusen mesmo sem o Punho');
+  assert.equal(inimigo(sem).hp - inimigo(r).hp, Math.round(B.ATAQUE_BASICO.dano * B.KOKUSEN.mult));
+  const nao = aplicar(sem, { tipo: 'atacar' }, nunca);
+  assert.ok(!nao.log.some((l) => l.includes('KOKUSEN')), 'rng alto: sem Kokusen');
+  assert.equal(inimigo(sem).hp - inimigo(nao).hp, B.ATAQUE_BASICO.dano);
+  assert.equal(chanceKokusen(inimigo(sem)), 0, 'maldição não dá Kokusen');
+  // a base é de CADA feiticeiro: uma ficha pode trazer a sua, e as passivas somam em pontos percentuais
+  assert.equal(chanceKokusen({ lado: 'jogador', status: [], kokusenBase: 2 }), 2);
+  assert.equal(chanceKokusen({ lado: 'jogador', status: [], kokusenBase: 2, kokusenBonusPp: 7 }), 9);
 });
 
-test('Kokusen: dano x2 e abre o estado (+5% EA por turno, +20% chance, +10% dano, bônus decai a cada acerto)', () => {
+test('Kokusen: dano x2,5 e abre o estado (+5% EA por turno, +20% chance, +10% dano, bônus decai a cada acerto)', () => {
   let e = comPunho();
-  assert.equal(chanceKokusen(porId(e, 'j')), B.PUNHO_ENERGIA.kokusenChance);
+  assert.equal(chanceKokusen(porId(e, 'j')), B.KOKUSEN.chanceBase);
   const vida = inimigo(e).hp;
   e = aplicar(e, { tipo: 'atacar' }, sempre);
   assert.ok(e.log.some((l) => l.includes('KOKUSEN')));
-  assert.equal(vida - inimigo(e).hp, Math.round(B.ATAQUE_BASICO.dano * 1.3) * B.KOKUSEN.mult);
+  assert.equal(vida - inimigo(e).hp, Math.round(Math.round(B.ATAQUE_BASICO.dano * 1.3) * B.KOKUSEN.mult));
   const k = () => porId(e, 'j').status.find((s) => s.id === 'kokusen');
   assert.equal(k().turnos, B.KOKUSEN.turnos);
-  assert.equal(chanceKokusen(porId(e, 'j')), B.PUNHO_ENERGIA.kokusenChance + B.KOKUSEN.chanceBonus);
+  assert.equal(chanceKokusen(porId(e, 'j')), B.KOKUSEN.chanceBase + B.KOKUSEN.chanceBonus);
 
   const eaAntes = porId(e, 'j').ea;
   e = aplicar(e, { tipo: 'passar' }); // inicia o turno seguinte do jogador
@@ -220,12 +229,12 @@ test('Kokusen: dano x2 e abre o estado (+5% EA por turno, +20% chance, +10% dano
   assert.equal(vida2 - inimigo(e).hp, Math.round(Math.round(B.ATAQUE_BASICO.dano * 1.3) * B.KOKUSEN.mult * 1.1), '+10% de dano no estado');
   assert.equal(k().acertos, 1);
   assert.equal(k().turnos, B.KOKUSEN.turnos, 'novo Kokusen renova a duração');
-  assert.equal(chanceKokusen(porId(e, 'j')), B.PUNHO_ENERGIA.kokusenChance + B.KOKUSEN.chanceBonus - B.KOKUSEN.chanceDecai);
+  assert.equal(chanceKokusen(porId(e, 'j')), B.KOKUSEN.chanceBase + B.KOKUSEN.chanceBonus - B.KOKUSEN.chanceDecai);
 });
 
 test('Kokusen: o bônus de chance nunca fica negativo e o estado acaba depois de 3 turnos', () => {
-  const j = { status: [{ id: 'punho', turnos: 3 }, { id: 'kokusen', turnos: 3, acertos: 99 }] };
-  assert.equal(chanceKokusen(j), B.PUNHO_ENERGIA.kokusenChance);
+  const j = { lado: 'jogador', status: [{ id: 'punho', turnos: 3 }, { id: 'kokusen', turnos: 3, acertos: 99 }] };
+  assert.equal(chanceKokusen(j), B.KOKUSEN.chanceBase);
   let e = aplicar(comPunho(), { tipo: 'atacar' }, sempre);
   for (let n = 0; n < 4; n += 1) e = aplicar(e, { tipo: 'passar' });
   assert.ok(!porId(e, 'j').status.some((s) => s.id === 'kokusen'));
@@ -293,7 +302,90 @@ test('iniciativa: maior Agilidade abre; empate preserva a ordem de entrada', () 
 test('texto de regras é gerado dos números do balance', () => {
   assert.ok(regrasDe('azul').includes(String(B.AZUL.custo)) && regrasDe('azul').includes(String(B.AZUL.puxa)));
   assert.ok(regrasDe('vermelho').includes(String(B.VERMELHO.impacto)) && regrasDe('vermelho').includes(String(B.VERMELHO.comboMult)));
-  assert.deepEqual(Object.keys(HABILIDADES).sort(), ['azul', 'punho_energia', 'vermelho']);
+  assert.deepEqual(Object.keys(HABILIDADES).sort(), [
+    'azul', 'chuva_de_punhos', 'punho_energia', 'punho_gigante', 'rajada_de_punhos', 'sete_punhos', 'soco_acompanhado', 'vermelho',
+  ]);
+  for (const id of ARVORES_DE_TESTE.punhos.habilidades) assert.ok(regrasDe(id).includes(String(HABILIDADES[id].custo)), id);
+});
+
+// ---------- árvore de teste: Zenin · Punhos Mísseis ----------
+const PUNHEIRO = { ...GOJO, habilidades: ARVORES_DE_TESTE.punhos.habilidades, passivas: ARVORES_DE_TESTE.punhos.passivas, vidaMax: 110 };
+
+test('Punhos Mísseis: as técnicas vêm da árvore (custo, recarga e dano dos nós) e passam pela régua', () => {
+  for (const id of ARVORES_DE_TESTE.punhos.habilidades) {
+    const h = HABILIDADES[id];
+    const no = ARVORE_PUNHOS.nos.find((n) => n.id === id);
+    assert.equal(h.custo, no.custo);
+    assert.equal(h.recarga, no.recarga);
+    assert.equal(h.dano, no.regua.dano);
+    assert.deepEqual(auditar(h).avisos, [], id);
+  }
+});
+
+test('Punhos Mísseis: Soco Acompanhado empurra 1 casa, Rajada empurra 2 de longe, Punho Gigante não empurra', () => {
+  let e = poe(novo(PUNHEIRO), { x: 1, y: 3 }, { x: 2, y: 3 });
+  const x0 = inimigo(e).pos.x;
+  e = aplicar(e, { tipo: 'habilidade', id: 'soco_acompanhado' });
+  assert.equal(inimigo(e).hp, inimigo(e).hpMax - B.PUNHOS.socoAcompanhado.dano);
+  assert.equal(inimigo(e).pos.x, x0 + 1, 'empurrado 1 casa');
+  assert.equal(porId(e, 'j').ea, B.POOL_EA - B.PUNHOS.socoAcompanhado.custo);
+
+  const longe = poe(novo(PUNHEIRO), { x: 1, y: 3 }, { x: 6, y: 3 });
+  const r = aplicar(longe, { tipo: 'habilidade', id: 'rajada_de_punhos' });
+  assert.equal(inimigo(r).pos.x, 8, 'empurrado 2 casas');
+  assert.equal(inimigo(longe).hp - inimigo(r).hp, B.PUNHOS.rajada.dano);
+  assert.throws(() => aplicar(poe(novo(PUNHEIRO), { x: 1, y: 3 }, { x: 8, y: 2 }), { tipo: 'habilidade', id: 'punho_gigante' }), /fora de alcance/);
+});
+
+test('Punhos Mísseis: Sete Punhos só uma vez por combate e a recusa não cobra', () => {
+  let e = poe(novo({ ...PUNHEIRO, atributos: { agilidade: 2 } }), { x: 1, y: 3 }, { x: 4, y: 3 });
+  e = aplicar(e, { tipo: 'habilidade', id: 'sete_punhos' });
+  assert.equal(inimigo(e).hpMax - inimigo(e).hp, B.PUNHOS.setePunhos.dano);
+  for (let k = 0; k < 6; k += 1) { // passa vários turnos: continua em recarga
+    if (e.fim) break;
+    e = aplicar(e, { tipo: 'passar' });
+  }
+  if (!e.fim) {
+    const ea = porId(e, 'j').ea;
+    assert.throws(() => aplicar(e, { tipo: 'habilidade', id: 'sete_punhos' }), /recarga/);
+    assert.equal(porId(e, 'j').ea, ea, 'recusado não cobra');
+  }
+});
+
+test('Punhos Mísseis: Chuva de Punhos acerta todo mundo no 3x3 ao redor do alvo, menos quem lança', () => {
+  const base = poe(novo(PUNHEIRO), { x: 1, y: 3 }, { x: 6, y: 3 });
+  const aliado = criarParticipante({ id: 'a', nome: 'Aliado', lado: 'jogador', emoji: '🟢', vidaMax: 50, pos: { x: 6, y: 4 } });
+  base.participantes.push(aliado);
+  const r = aplicar(base, { tipo: 'habilidade', id: 'chuva_de_punhos' });
+  assert.equal(inimigo(base).hp - inimigo(r).hp, B.PUNHOS.chuva.dano);
+  assert.equal(porId(r, 'a').hp, 50 - B.PUNHOS.chuva.dano, 'atinge aliados');
+  assert.equal(porId(r, 'j').hp, porId(base, 'j').hp, 'quem lança não se atinge');
+});
+
+test('Temperamento Explosivo: cada dano recebido dá +5% (até 3x) às técnicas da árvore; sem a passiva não há bônus', () => {
+  let e = poe(novo(PUNHEIRO), { x: 1, y: 3 }, { x: 2, y: 3 });
+  e = aplicar(e, { tipo: 'passar' }); // a Maldição bate: Temperamento 1
+  assert.equal(porId(e, 'j').temp, 1);
+  const antes = inimigo(e).hp;
+  const r = aplicar(e, { tipo: 'habilidade', id: 'soco_acompanhado' });
+  assert.equal(antes - inimigo(r).hp, Math.round(B.PUNHOS.socoAcompanhado.dano * 1.05));
+  porId(e, 'j').temp = 3;
+  const forte = aplicar(e, { tipo: 'habilidade', id: 'soco_acompanhado' });
+  assert.equal(antes - inimigo(forte).hp, Math.round(B.PUNHOS.socoAcompanhado.dano * 1.15), '+15% no máximo');
+  const sem = poe(novo({ ...PUNHEIRO, passivas: [] }), { x: 1, y: 3 }, { x: 2, y: 3 });
+  const s2 = aplicar(aplicar(sem, { tipo: 'passar' }), { tipo: 'habilidade', id: 'soco_acompanhado' });
+  assert.equal(porId(s2, 'j').temp, 0);
+});
+
+test('serviço: /combate arvore:punhos libera as 5 técnicas, +10% de vida (Corpo Maciço) e recusa árvore desconhecida', () => {
+  const db = banco();
+  const estado = iniciarTreino(db, 'c1', 'u1', { nomeDiscord: 'Ana', arvore: 'punhos' });
+  const j = porId(estado, 'u1');
+  assert.deepEqual(j.habilidades.sort(), [...ARVORES_DE_TESTE.punhos.habilidades].sort());
+  assert.equal(j.hpMax, 110, '100 de vida + 10% do Corpo Maciço');
+  assert.deepEqual(j.passivas, ['corpo_macico', 'temperamento_explosivo']);
+  assert.throws(() => iniciarTreino(banco(), 'c9', 'u9', { arvore: 'nao_existe' }), ErroDeCombate);
+  assert.ok(medir(telaCombate(estado)).cabe, 'a tela com 5 técnicas cabe nos limites');
 });
 
 test('tela: o pior caso cabe nos limites do Components V2 (4000 caracteres, 40 componentes)', () => {

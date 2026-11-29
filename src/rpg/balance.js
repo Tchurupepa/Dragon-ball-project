@@ -20,6 +20,13 @@ export const VIDA_POR_RESISTENCIA = 5;
 export const EA_BASE = 100;
 export const EA_POR_PRODUCAO = 5;
 
+/**
+ * Site (compra de habilidades). Enquanto o sistema dos 6 status não existe no código, "Técnica Inata investida" = pontos já gastos em árvores
+ * + pontos livres (todo ponto de nível conta como Técnica Inata). Os segundos requisitos (Força, Maestria em Armas) aparecem como aviso
+ * e só passam a bloquear quando `cobrarStatusSecundario` for true (quando o sistema de status existir).
+ */
+export const SITE = { cobrarStatusSecundario: false };
+
 export const NOME = { min: 2, max: 24 };
 export const IDADE = { min: 15, max: 80 };
 export const HISTORIA = { min: 20, max: 1500 };

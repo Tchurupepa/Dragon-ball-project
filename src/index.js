@@ -2,6 +2,7 @@
 import { Client, Events, GatewayIntentBits, MessageFlags } from 'discord.js';
 import { carregarComandos } from './commands.js';
 import { abrirBanco } from './db.js';
+import { startWebServer } from './site/server.js';
 import { COR } from './ui/cores.js';
 import { notice } from './ui/panel.js';
 
@@ -11,7 +12,13 @@ const client = new Client({ intents: [GatewayIntentBits.Guilds] });
 client.db = abrirBanco();
 client.commands = await carregarComandos();
 
-client.once(Events.ClientReady, (c) => console.log(`Online como ${c.user.tag} (${client.commands.size} comandos)`));
+process.on('unhandledRejection', (e) => console.error('[unhandledRejection]', e));
+
+client.once(Events.ClientReady, (c) => {
+  console.log(`Online como ${c.user.tag} (${client.commands.size} comandos)`);
+  // O site roda no MESMO processo e no MESMO banco do bot. Sem SESSION_SECRET ele não sobe e o bot segue normal.
+  try { startWebServer(client.db); } catch (e) { console.error('[site] falhou ao iniciar:', e.message); }
+});
 
 client.on(Events.InteractionCreate, async (i) => {
   try {

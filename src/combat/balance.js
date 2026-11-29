@@ -11,7 +11,19 @@ export const GRID = {
   inicioInimigo: { x: 8, y: 2 },
 };
 
-export const POOL_EA = 100;
+export const POOL_EA = 100; // pool BASE (Reserva Baixa): a régua mede custo e % do pool contra ele
+
+/**
+ * Roleta do Despertar de Energia (árvore Energia Amaldiçoada): a Reserva de EA vai de 100 a 200. Colossal e Infinita ainda recuperam +5 no "Recuperar".
+ * Valor esperado = 114. Ainda NÃO ligada ao combate (o pool do combate segue POOL_EA até a ficha guardar a reserva sorteada).
+ */
+export const RESERVA_EA = [
+  { id: 'baixa', nome: 'Reserva Baixa', ea: 100, chance: 59, recuperarMais: 0 },
+  { id: 'normal', nome: 'Reserva Normal', ea: 120, chance: 20, recuperarMais: 0 },
+  { id: 'alta', nome: 'Reserva Alta', ea: 140, chance: 15, recuperarMais: 0 },
+  { id: 'colossal', nome: 'Reserva Colossal', ea: 160, chance: 5, recuperarMais: 5 },
+  { id: 'infinita', nome: 'Reserva Infinita', ea: 200, chance: 1, recuperarMais: 5 },
+];
 export const RECUPERAR_EA = 20; // ação comum
 export const POOL_STAMINA = 100; // fôlego físico: ataques comuns gastam, sem regen
 export const RECUPERAR_STAMINA = 30; // ação comum
@@ -36,18 +48,21 @@ export const AZUL = { custo: 20, recarga: 2, alcance: 6, dano: 12, puxa: 3 };
 export const VERMELHO = { custo: 30, recarga: 3, alcance: 5, dano: 26, empurra: 3, impacto: 10, comboMult: 1.3 };
 
 /**
- * Punho de Energia: buff físico em si mesmo. Enquanto dura, o ataque básico dá +forcaPct% de dano e cada golpe tem
- * `kokusenChance`% (de 0 a 100) de virar Kokusen. `turnos` conta o turno da ativação: 4 = 3 turnos seguintes para bater.
+ * Punho de Energia: buff físico em si mesmo. Enquanto dura, o ataque básico dá +forcaPct% de dano.
+ * `turnos` conta o turno da ativação: 4 = 3 turnos seguintes para bater.
+ * (29/11/2026, dono) a chance de Kokusen saiu daqui: agora é de CADA FEITICEIRO (KOKUSEN.chanceBase), com ou sem o Punho.
  */
 // (24/11/2026, régua) custo 20 → 15: buff sem dano custa no máx. 15% do pool; com 20 o ganho (~9 de dano em 3 turnos) ficava abaixo de 0,6 de dano por EA.
-export const PUNHO_ENERGIA = { custo: 15, recarga: 5, alcance: 99, turnos: 4, forcaPct: 30, kokusenChance: 0.5 };
+export const PUNHO_ENERGIA = { custo: 15, recarga: 5, alcance: 99, turnos: 4, forcaPct: 30 };
 /**
- * Kokusen (Black Flash) vindo do Punho: o golpe causa dano x`mult` e abre o estado Kokusen por `turnos` (4 = 3 turnos seguintes):
+ * Kokusen (Black Flash): o golpe causa dano x`mult` e abre o estado Kokusen por `turnos` (4 = 3 turnos seguintes):
  * +eaPct% de EA no início de cada turno, +chanceBonus pontos de chance de Kokusen (cai chanceDecai a cada Kokusen acertado
  * enquanto o estado dura, nunca abaixo de 0) e +danoPct% de dano em tudo.
+ * (29/11/2026, dono) Cada feiticeiro tem uma chance BASE de Kokusen (`chanceBase`, %), somada aos bônus em pontos percentuais das passivas
+ * (Nanami, Energia Amaldiçoada...). A chance total nunca passa de `chanceMax`. O multiplicador é x2,5 (texto da árvore Energia Amaldiçoada);
+ * o efeito de Zona ainda não existe. A base é igual para todos por enquanto; a ficha pode trazer a sua (`ator.kokusenBase`).
  */
-// (24/11/2026, dono) chanceMax 40: a chance total de Kokusen (base + estado + linhagem Nanami) nunca passa de 40%.
-export const KOKUSEN = { mult: 2, turnos: 4, eaPct: 5, chanceBonus: 20, chanceDecai: 5, danoPct: 10, chanceMax: 40 };
+export const KOKUSEN = { mult: 2.5, turnos: 4, eaPct: 5, chanceBonus: 20, chanceDecai: 5, danoPct: 10, chanceMax: 40, chanceBase: 0.5 };
 
 /**
  * RÉGUA DE BALANCEAMENTO (rp-balance, formulas.md §3-5). Números em escala do JOGO (não há conversão de dano escrito).
@@ -82,6 +97,11 @@ export const REGUA = {
   // Valor do segundo status = soma do caminho ÷ 3 (arredonda para cima). Tudo junto cabe em 80% dos pontos do nível (4 por nível, até o 50).
   status: ['forca', 'velocidade', 'vitalidade', 'reserva_ce', 'maestria_armas', 'tecnica_inata'],
   requisitoSecundarioDiv: 3, orcamentoPct: 80, pontosPorNivel: 4,
+  // Passiva que dá movimento PERMANENTE custa no mínimo 1,5 ponto por casa (arredonda para cima): Passo Treinado +1 = 2, Propulsão de Brasa +2 = 3.
+  // (A Velocidade dá 1 casa a cada 3 pontos de status; o movimento é capado em MOV_MAX.)
+  movimentoPontosPorCasa: 1.5,
+  // Passiva que regenera EA por rodada custa no mínimo 1 ponto a cada 2 de EA (arredonda para cima): Oferenda de Flores +6 = 3, Reserva Rubra +3 = 2.
+  eaPorRodadaPorPonto: 2,
   // Maior golpe de ALVO ÚNICO CORPO A CORPO aprovado no jogo até cada nível de abertura (Corte 7:3 14 · Corte de Membro 22 · Corte no Tronco 30 ·
   // Golpe Compactado 36, rank A). A referência da área é o maior entre este e o da própria árvore.
   // (24/11/2026) Entrou [20, 36] com o Golpe Compactado (Sangue): com a tabela antiga (30) a régua nerfou Colapso, Chuva de Punhos, Colapso Total,
@@ -93,6 +113,67 @@ export const REGUA = {
   dominio: { custoPct: [40, 60] }, // Domínio: uso único, 40-60% do pool
   // Tetos de projeto para bônus PERMANENTES de linhagem/clã (o motor não corta: os números ficam abaixo, o teste trava)
   tetos: { descontoEaPassivo: 20, precisaoPp: 35, energiaPontos: 50, danoMesmoGolpe: 40, esquivaPermPp: 12, esquivaBase: 25, esquivaMax: 65, reducaoPassiva: 35, vidaPct: 35 },
+};
+
+/**
+ * Árvore de técnica JOGO (Desastre de Fogo; origem Maldição ou liberação da staff). Só dados por enquanto (Queimadura, Imobilizar e Mini Vulcão ativo
+ * no motor depois). ASSUMIDO: áreas de 3x3 (o dono não informou o tamanho) e alcance não informado (Raio de Calor, Mãos de Lava sem alcance).
+ * TOPO PROPOSTO PELA RÉGUA (o dono mandou 23 dos 33 pontos; faltava o nó S de 10): Montanha em Chamas, Domínio de fogo de acerto garantido.
+ */
+export const JOGO = {
+  brasa: {}, // as chamas deixam de ferir você
+  raioCalor: { dano: 14, custo: 16, recarga: 1, queimChance: 0.6, queimTurnos: 2 },
+  cabecaVulcanica: { reducaoFogoPct: 20 }, // dano de fogo e de Queimadura recebidos
+  propulsao: { movCasas: 2 }, // e ignora terreno difícil
+  insetos: { dano: 20, custo: 19, recarga: 2, lado: 3 },
+  miniVulcao: { dano: 18, custo: 21, recarga: 2, lado: 3, queimChance: 1, queimTurnos: 2 },
+  maosLava: { dano: 26, custo: 29, recarga: 3, imobilizaTurnos: 1 },
+  meteoro: { dano: 32, custo: 39, recarga: 4, lado: 3, queimChance: 1, queimTurnos: 2 }, // exige Mini Vulcão ativo (-10%)
+  // topo proposto: dano 36 em 5x5, acerto garantido (inesquivável e imbloqueável), uso único; depois, 1 rodada de Sobrecarga
+  montanha: { dano: 36, custo: 59, lado: 5, queimChance: 1, queimTurnos: 2, sobrecargaTurnos: 1 },
+};
+
+/**
+ * Árvore ENERGIA AMALDIÇOADA (base, aberta a todos; paga e exige Reserva CE, "Energia"). Custos em "pp" = pontos percentuais do pool de EA
+ * (no pool base de 100, 1 pp = 1 EA). Só dados por enquanto.
+ * ASSUMIDO pela régua (o dono não informou): "Sobrecarga: X% de dano físico" = +X% de dano físico; Reforço II substitui o I; Output Alto e Perfeito
+ * SUBSTITUEM os anteriores (5 → 20 → 35, não somam 60); dano "Baixo" = 12 e "Médio" = 26; custo de EA do Explosão (20) e do Golpe Amaldiçoado (27) calculados
+ * pela fórmula da régua. O Kokusen daqui (x2,5 e efeito de Zona) ainda não está ligado ao Kokusen do motor (x2).
+ */
+export const ENERGIA = {
+  reforco1: { custo: 5, manutencao: 2, danoFisicoPct: 5 }, // ação bônus; permite atacar maldições
+  bloqueio: { custo: 15, recarga: 2, bloqueiaPct: 60 }, // reação
+  controle1: { manutencaoRodadas: 'pares' }, // a manutenção do Reforço I só cobra em rodadas pares
+  controle2: { reforco1Custo: 3 }, // custo de ativar o Reforço I: 5 → 3
+  reforco2: { custo: 10, manutencao: 6, danoFisicoPct: 15, kokusenPct: 1 }, // ação bônus; Kokusen: x2,5 e efeito de Zona
+  faiscas1: { kokusenPct: 5, reforco2CustoMenos: 2, reforco2ManutencaoMenos: 1 }, // a chance de Kokusen vai a 5%
+  faiscas2: { descontoPct: 5, kokusenPp: 2 }, // todas as técnicas; exige ter acertado um Kokusen
+  controlePerfeito: { danoFisicoPct: 12, kokusenPct: 1 }, // passiva de custo 0; exige ter acertado um Kokusen
+  canalizacao: { danoPct: 5 },
+  explosao: { dano: 12, custo: 20, recarga: 2, empurra: 2 }, // ação bônus; empurra quem está adjacente (PROPOSTA de números)
+  // (29/11/2026, régua, "o resto faz como quiser") Marco de Energia 5 → 4 pp: com os Reflexos Zenin (+8) a esquiva permanente era 13, acima do teto de 12.
+  marco: { esquivaPp: 4 },
+  outputAlto: { danoPct: 20 },
+  golpe: { dano: 26, custo: 27, empurra: 1 }, // ação comum (PROPOSTA de números)
+  outputPerfeito: { danoPct: 35 }, // exige ter acertado um Kokusen
+};
+
+/**
+ * Árvore de técnica HANAMI (Desastre de Plantas; origem Maldição ou liberação da staff). Só dados por enquanto (Vulnerável, Atordoar, Imobilizar,
+ * terreno com plantas e o "Campo de Flores ativo" no motor depois). ASSUMIDO: áreas de 3x3 e alcance 1 nas técnicas sem alcance informado.
+ * (29/11/2026, régua) Campo de Flores dano 8 → 9: dano/energia ficava em 0,53, abaixo do piso de 0,6 (custo 15 igual).
+ */
+export const HANAMI = {
+  semente: { raio: 2 }, // brotam plantas pequenas num raio de 2 casas
+  espeto: { dano: 14, custo: 14, recarga: 1 },
+  campo: { dano: 9, custo: 15, recarga: 2, lado: 3, vulChance: 0.8, vulTurnos: 2, efeitoMetadeAbaixoVidaPct: 50 },
+  oferenda: { eaPorGolpe: 2, eaPorRodadaMax: 6 }, // inimigo Vulnerável do Campo de Flores que toma dano
+  passagem: { movCasas: 2 }, // em terreno com plantas
+  raizes: { dano: 22, custo: 20, recarga: 2, alcanceRapida: 3, alcanceLenta: 6, esquivaLentaPp: 20 },
+  broto: { dano: 22, custo: 24, recarga: 2, atordoaChance: 0.5, atordoaTurnos: 1 },
+  monstro: { dano: 26, custo: 26, recarga: 3 },
+  galhos: { dano: 25, custo: 28, recarga: 3, imobilizaTurnos: 1 },
+  floresta: { dano: 38, custo: 44, recarga: 5, lado: 3, imobilizaTurnos: 1 }, // exige Campo de Flores ativo (-10%)
 };
 
 /**

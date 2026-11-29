@@ -1,0 +1,48 @@
+/* Tema do site: tokens no :root, claro por padrão, escuro só redefine os tokens. Visual do nó igual em toda árvore. */
+:root {
+  --fundo: #f4f1ec; --cartao: #ffffff; --texto: #1c1917; --suave: #6b645c; --borda: #ddd6cc;
+  --destaque: #7c3aed; --ok: #15803d; --livre: #b45309; --bloq: #9ca3af; --erro: #b91c1c;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fundo: #14110f; --cartao: #1f1b18; --texto: #f3efe9; --suave: #a79e92; --borda: #3a332d;
+    --destaque: #a78bfa; --ok: #4ade80; --livre: #fbbf24; --bloq: #6b7280; --erro: #f87171; color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fundo); color: var(--texto); font: 15px/1.45 system-ui, sans-serif; }
+main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+h1 { margin: 0; font-size: 1.5rem; } h2 { margin: 0 0 8px; font-size: .8rem; text-transform: uppercase; letter-spacing: .08em; color: var(--suave); }
+.sub { margin: 2px 0 0; color: var(--suave); }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.saldo { margin-left: auto; text-align: right; } .saldo strong { font-size: 1.6rem; color: var(--livre); } .saldo small { display: block; color: var(--suave); }
+.sair, .botao, .comprar, .aba { font: inherit; cursor: pointer; border: 1px solid var(--borda); border-radius: 8px; background: var(--cartao); color: var(--texto); padding: 6px 12px; text-decoration: none; display: inline-block; }
+.comprar { background: var(--destaque); border-color: var(--destaque); color: #fff; margin-top: 8px; width: 100%; }
+.comprar:disabled { opacity: .5; cursor: wait; }
+.abas { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px; }
+.aba { white-space: nowrap; } .aba.ativa { border-color: var(--destaque); color: var(--destaque); font-weight: 600; } .aba.fechada { opacity: .65; }
+.aba small { color: var(--suave); }
+.fechada-aviso { padding: 8px 12px; border: 1px dashed var(--borda); border-radius: 8px; color: var(--suave); }
+/* Palco da árvore: nós e galhos em posição absoluta (as medidas vêm do JS via element.style). Visual do nó igual em toda árvore. */
+.cena { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+.rolagem { overflow: auto; border: 1px solid var(--borda); border-radius: 12px; background: var(--cartao); padding: 18px; max-height: 76vh; }
+.palco { position: relative; }
+.galhos { position: absolute; left: 0; top: 0; pointer-events: none; }
+.galho { fill: none; stroke: var(--bloq); stroke-width: 2; } .galho.on { stroke: var(--ok); stroke-width: 3; }
+.no { position: absolute; z-index: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 2px; text-align: center;
+  font: inherit; color: var(--texto); background: var(--fundo); border: 2px solid var(--bloq); border-radius: 12px; padding: 6px 8px; cursor: pointer; }
+.no.owned { border-color: var(--ok); } .no.buyable { border-color: var(--livre); } .no.locked { opacity: .78; }
+.no.escolhido { outline: 3px solid var(--destaque); outline-offset: 2px; }
+.no .nome { font-weight: 600; font-size: .84rem; line-height: 1.15; }
+.no .mini { font-size: .7rem; color: var(--suave); }
+.detalhe { position: sticky; top: 12px; background: var(--cartao); border: 1px solid var(--borda); border-radius: 12px; padding: 14px; display: grid; gap: 6px; }
+.detalhe .topo { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; } .detalhe h2 { margin: 0; font-size: 1.05rem; text-transform: none; letter-spacing: 0; color: var(--texto); }
+.situacao { font-weight: 600; } .situacao.owned { color: var(--ok); } .situacao.buyable { color: var(--livre); } .situacao.locked { color: var(--suave); }
+.selo { font-size: .72rem; border: 1px solid var(--borda); border-radius: 999px; padding: 0 8px; color: var(--suave); }
+.meta, .requer, .regras, .tag { font-size: .85rem; color: var(--suave); } .regras { color: var(--texto); }
+.motivo { font-size: .85rem; color: var(--erro); } .aviso { font-size: .85rem; color: var(--livre); }
+.aviso-tela { max-width: 520px; margin: 12vh auto; text-align: center; }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); padding: 10px 16px; border-radius: 10px; background: var(--cartao); border: 1px solid var(--borda); box-shadow: 0 4px 16px #0004; }
+#toast.erro { border-color: var(--erro); color: var(--erro); } #toast.ok { border-color: var(--ok); }
+@media (max-width: 900px) { .cena { grid-template-columns: 1fr; } .detalhe { position: static; } .rolagem { max-height: 60vh; } }

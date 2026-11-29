@@ -43,6 +43,19 @@ export const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 3,
+    name: 'Site: habilidades compradas nas árvores (uma linha por nó; a chave primária barra a compra dupla)',
+    up(db) {
+      db.exec(`
+        CREATE TABLE skill_owned (
+          discord_id TEXT NOT NULL, tree_id TEXT NOT NULL, node_id TEXT NOT NULL,
+          spent INTEGER NOT NULL, at INTEGER NOT NULL,
+          PRIMARY KEY (discord_id, tree_id, node_id)
+        );
+      `);
+    },
+  },
 ];
 
 export function migrate(db, migrations = MIGRATIONS) {

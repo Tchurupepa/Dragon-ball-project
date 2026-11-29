@@ -6,7 +6,9 @@ import { COR } from '../ui/cores.js';
 import { asEdit, notice } from '../ui/panel.js';
 
 export const data = new SlashCommandBuilder().setName('combate').setDescription('Treina em combate tático contra uma maldição.')
-  .addBooleanOption((o) => o.setName('modo_teste').setDescription('Libera Azul, Vermelho e Punho de Energia para testar'));
+  .addBooleanOption((o) => o.setName('modo_teste').setDescription('Libera Azul, Vermelho e Punho de Energia para testar'))
+  .addStringOption((o) => o.setName('arvore').setDescription('Testa uma árvore de técnicas criada por você')
+    .addChoices({ name: 'Zenin · Punhos Mísseis', value: 'punhos' }));
 
 const erro = (e) => notice(COR.erro, '❌ Não deu', e instanceof ErroDeCombate ? e.message : 'Algo deu errado. Tente de novo em instantes.');
 
@@ -20,6 +22,7 @@ export async function execute(i) {
   try {
     const estado = iniciarTreino(db, i.channelId, i.user.id, {
       nomeDiscord: i.member?.displayName ?? i.user.username, modoTeste: i.options.getBoolean('modo_teste') ?? false,
+      arvore: i.options.getString('arvore'),
     });
     return await i.reply(telaCombate(estado));
   } catch (e) {

@@ -56,7 +56,7 @@ export function telaCombate(e, { note = null } = {}) {
     ...dono.habilidades.map((h) => {
       const hab = HABILIDADES[h];
       const rec = dono.recargas[h] ?? 0;
-      return botao(id('hab', h), rec > 0 ? `${hab.nome} (${rec})` : hab.nome, hab.emoji, ButtonStyle.Primary,
+      return botao(id('hab', h), rec >= 99 ? `${hab.nome} (usada)` : rec > 0 ? `${hab.nome} (${rec})` : hab.nome, hab.emoji, ButtonStyle.Primary,
         dono.usouComum || rec > 0 || dono.ea < hab.custo || dist > hab.alcance);
     }),
     botao(id('recuperar'), 'Recuperar EA', '🔋', ButtonStyle.Secondary, dono.usouComum || dono.ea >= dono.eaMax),
@@ -80,7 +80,7 @@ export function telaCombate(e, { note = null } = {}) {
       `### 🗺️ Mapa\n${desenharMapa(e)}`,
       `### ❤️ Estado\n${blocoEstado(e)}`,
       `### 📜 Últimos lances\n${e.log.slice(-6).join('\n')}`,
-      `### 🔵🔴 Habilidades\n${hab || '-# Nenhuma habilidade ainda.'}\n-# Atacar gasta ${ATAQUE_BASICO.custoStamina} de Stamina. Recuperar EA devolve ${RECUPERAR_EA} e Recuperar Stamina devolve ${RECUPERAR_STAMINA} (ação comum). Mover antes de atacar pode ativar o Black Flash.`,
+      `### ✨ Habilidades\n${hab || '-# Nenhuma habilidade ainda.'}\n-# Atacar gasta ${ATAQUE_BASICO.custoStamina} de Stamina. Recuperar EA devolve ${RECUPERAR_EA} e Recuperar Stamina devolve ${RECUPERAR_STAMINA} (ação comum). Mover antes de atacar pode ativar o Black Flash.`,
     ],
     foot: `⏭️ encerra o turno · ${porId(e, dono.id).nome} contra ${alvo?.nome ?? '—'}`,
     rows,

@@ -1,0 +1,75 @@
+// Telas do combate. customId: combate:<ação>:<dono>:<seq>[:<arg>]. As técnicas ficam num menu (cabem quantas o jogador tiver).
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder } from 'discord.js';
+import { COR } from '../ui/cores.js';
+import { item, lista, panel, progresso } from '../ui/panel.js';
+import { NOS, regrasDe } from './arvores.js';
+import { ATAQUE_BASICO } from './balance.js';
+import { distancia, eObstaculo } from './grid.js';
+import { alvoDe, custoDe } from './motor.js';
+
+export function desenharMapa(e) {
+  return Array.from({ length: e.grid.h }, (_, y) => Array.from({ length: e.grid.w }, (__, x) => {
+    const p = e.participantes.find((q) => q.hp > 0 && q.pos.x === x && q.pos.y === y);
+    return p ? p.emoji : eObstaculo(e.grid, { x, y }) ? '🟫' : '⬛';
+  }).join('')).join('\n');
+}
+const estadoDe = (p) => [p.forma ? `✨ ${p.forma.nome} (${p.forma.turnos})` : null, p.fluxo ? '☄️ Fluxo' : null].filter(Boolean).join(' · ');
+const botao = (id, rotulo, emoji, estilo = ButtonStyle.Secondary, desativado = false) => {
+  const b = new ButtonBuilder().setCustomId(id).setEmoji(emoji).setStyle(estilo).setDisabled(desativado);
+  return rotulo ? b.setLabel(rotulo) : b;
+};
+
+export function telaCombate(e, { note = null } = {}) {
+  const dono = e.participantes.find((p) => p.lado === 'jogador');
+  const alvo = alvoDe(e, dono);
+  const id = (acao, arg) => `combate:${acao}:${dono.id}:${e.seq}${arg ? `:${arg}` : ''}`;
+  const dist = alvo ? distancia(dono.pos, alvo.pos) : 99;
+  const setas = [['↖️', -1, -1], ['⬆️', 0, -1], ['↗️', 1, -1], ['⬅️', -1, 0], null, ['➡️', 1, 0], ['↙️', -1, 1], ['⬇️', 0, 1], ['↘️', 1, 1]];
+  const dpad = setas.map((s) => (s
+    ? botao(id('mover', `${s[1]},${s[2]}`), null, s[0], ButtonStyle.Secondary, dono.mov < (s[1] && s[2] ? 1.5 : 1))
+    : botao(id('passar'), null, '⏭️', ButtonStyle.Primary)));
+  const rows = [0, 3, 6].map((i) => new ActionRowBuilder().addComponents(dpad.slice(i, i + 3)));
+  rows.push(new ActionRowBuilder().addComponents(
+    botao(id('atacar'), 'Atacar', '⚔️', ButtonStyle.Danger, dono.usouComum || dist > ATAQUE_BASICO.alcance || dono.stamina < ATAQUE_BASICO.custoStamina),
+    botao(id('recuperar'), 'Concentrar Ki', '🔋', ButtonStyle.Secondary, dono.usouComum || dono.ki >= dono.kiMax),
+    botao(id('stamina'), 'Recuperar Stamina', '💨', ButtonStyle.Secondary, dono.usouComum || dono.stamina >= dono.staminaMax),
+    botao(id('fugir'), 'Fugir', '🏳️'),
+  ));
+  if (dono.habilidades.length) {
+    const opcoes = dono.habilidades.slice(0, 25).map((h) => {
+      const n = NOS[h];
+      const rec = dono.recargas[h] ?? 0;
+      const trava = rec >= 99 ? 'usada' : rec ? `recarga ${rec}` : dono.ki < custoDe(dono, n) ? 'sem Ki'
+        : n.tipo === 'tecnica' && dist > n.alcance ? 'fora de alcance' : null;
+      return { label: `${n.nome}${trava ? ` (${trava})` : ''}`.slice(0, 100), value: h, emoji: n.emoji, description: regrasDe(n).join(' · ').slice(0, 100) };
+    });
+    rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(id('hab')).setPlaceholder('✨ Usar uma técnica')
+      .addOptions(opcoes).setDisabled(dono.usouComum)));
+  }
+  return panel({
+    color: COR.combate,
+    title: `⚔️ Luta · Rodada ${e.rodada}`,
+    sub: `movimento ${dono.mov}/${dono.movMax} · ação comum ${dono.usouComum ? 'usada' : 'livre'}`,
+    note,
+    blocks: [
+      `### 🗺️ Mapa\n${desenharMapa(e)}`,
+      `### ❤️ Estado\n${lista(e.participantes.map((p) => item(`${p.emoji} **${p.nome}**${p.hp <= 0 ? ' ☠️' : ''}`,
+        `❤️ ${progresso(p.hp, p.hpMax)}${p.lado === 'jogador' ? ` · 🔷 Ki ${p.ki}/${p.kiMax} · 💨 ${p.stamina}/${p.staminaMax}` : ''}${estadoDe(p) ? ` · ${estadoDe(p)}` : ''}`)))}`,
+      `### 📜 Últimos lances\n${e.log.join('\n')}`,
+    ],
+    foot: `⏭️ encerra o turno · golpe gasta ${ATAQUE_BASICO.custoStamina} de Stamina · andar 2 casas e golpear faz a Investida`,
+    rows,
+  });
+}
+
+export function telaFim(e, { recompensa = null, fugiu = false } = {}) {
+  const venceu = e.fim?.vencedor === 'jogador';
+  const xp = recompensa && !recompensa.duplicate ? `\n✨ **+${recompensa.pago} XP**${recompensa.subiu ? ` · subiu ${recompensa.subiu} nível(is)` : ''}` : '';
+  return panel({
+    color: fugiu ? COR.neutro : venceu ? COR.sucesso : COR.erro,
+    title: fugiu ? '🏳️ Você fugiu' : venceu ? '🏆 Vitória!' : '💀 Derrota',
+    sub: `Luta encerrada na rodada ${e.rodada}.`,
+    blocks: [`### 📜 Últimos lances\n${e.log.join('\n')}${xp}`],
+    foot: 'Use /combate para lutar de novo.',
+  });
+}

@@ -1,0 +1,42 @@
+// A régua: calcula custo e rank a partir do efeito, e audita árvores. Pura.
+import { POOL_KI, REGUA } from './balance.js';
+
+export function custoSugerido({ dano = 0, empurra = 0, puxa = 0, area = false, unico = false }) {
+  const C = REGUA.custo;
+  let de = 0;
+  let sub = 0;
+  for (const [ate, taxa] of C.faixas) { const n = Math.min(dano, ate) - de; if (n > 0) sub += n * taxa; de = ate; }
+  sub += (empurra + puxa) * C.porCasa;
+  if (area) sub *= C.area;
+  if (unico) sub *= 1 - C.descontoUnico;
+  return Math.round(sub + C.base);
+}
+export const rankDe = (dano, area = false) => REGUA.rank.find(([, ate]) => dano * (area ? REGUA.custo.area : 1) <= ate)[0];
+export const vidaDeReferencia = (nivel) => REGUA.vidaBase + REGUA.vidaPorNivel * Math.min(nivel, 50);
+
+/** Lista de avisos de uma árvore (vazia = passou). */
+export function auditarArvore(arvore) {
+  const avisos = [];
+  const porId = Object.fromEntries(arvore.nos.map((n) => [n.id, n]));
+  const exigidos = new Set(arvore.nos.flatMap((n) => n.requer));
+  const finais = arvore.nos.filter((n) => !exigidos.has(n.id));
+  if (finais.length !== 1) avisos.push(`${arvore.id}: termina em ${finais.length} nós; tem de culminar em um topo`);
+  for (const n of arvore.nos) {
+    const a = (t) => avisos.push(`${arvore.id}.${n.id}: ${t}`);
+    for (const p of n.requer) {
+      if (!porId[p]) a(`requer ${p}, que não existe`);
+      else if (porId[p].nivel > n.nivel) a('nível menor que o do pré-requisito');
+    }
+    if (n.tipo === 'tecnica') {
+      const pico = (n.dano / vidaDeReferencia(n.nivel)) * 100;
+      const max = REGUA.picoPorRecarga.find(([ate]) => (n.unico ? Infinity : n.recarga) <= ate)[1];
+      if (pico > max) a(`pico ${pico.toFixed(0)}% passa de ${max}%`);
+      if (n.dano > REGUA.apice) a(`dano ${n.dano} passa do ápice ${REGUA.apice}`);
+      const pct = (n.custo / POOL_KI) * 100;
+      if (pct > (n.unico ? REGUA.custoPctPool.maxUnico : REGUA.custoPctPool.max)) a(`custo ${pct}% do pool`);
+      if (n.dano / n.custo < REGUA.danoPorKiMin) a(`dano por Ki ${(n.dano / n.custo).toFixed(2)} abaixo de ${REGUA.danoPorKiMin}`);
+    }
+    if (n.tipo === 'forma' && (n.bonus.danoPct ?? 0) > REGUA.formaDanoMax) a('transformação com dano acima do máximo');
+  }
+  return avisos;
+}

@@ -33,8 +33,8 @@ const poe = (e, j, i) => { porId(e, 'j').pos = { ...j }; e.participantes[1].pos 
 const rival = (e) => e.participantes[1];
 
 // ---------- ficha ----------
-test('raças pedidas: Humano, Saiyajin, Alien, Androide e Arcosiano; pesos somam 10.000 e cada raça tem a sua árvore', () => {
-  assert.deepEqual(Object.keys(RACAS).sort(), ['alien', 'androide', 'arcosiano', 'humano', 'saiyajin']);
+test('raças: Humano, Saiyajin, Alien, Namekusejin e Arcosiano; pesos somam 10.000 e cada raça tem a sua árvore', () => {
+  assert.deepEqual(Object.keys(RACAS).sort(), ['alien', 'arcosiano', 'humano', 'namekusejin', 'saiyajin']);
   assert.equal(Object.values(RACAS).reduce((s, r) => s + r.peso, 0), 10000);
   for (const id of Object.keys(RACAS)) assert.equal(ARVORES.filter((a) => a.raca === id).length, 1, id);
   assert.equal(sortearRaca(() => 9999), 'arcosiano');
@@ -100,9 +100,11 @@ test('toda técnica e transformação de toda árvore executa no combate', () =>
   for (const a of ARVORES) {
     for (const n of a.nos.filter(ehAtiva)) {
       const e = poe(luta([n.id]), { x: 1, y: 3 }, { x: 2, y: 3 });
+      porId(e, 'j').hp = 50;
       const r = aplicar(e, { tipo: 'habilidade', id: n.id }, nunca);
       assert.ok(porId(r, 'j').ki < 100, n.id);
       if (n.tipo === 'tecnica') assert.ok(rival(r).hp < rival(e).hp, `${n.id} causa dano`);
+      else if (n.tipo === 'cura') assert.ok(porId(r, 'j').hp > 50, `${n.id} cura`);
       else assert.equal(porId(r, 'j').forma.id, n.id);
     }
   }
@@ -160,6 +162,26 @@ test('serviço e telas: árvore de teste, cartão velho não executa, pior caso 
   const t = medir(telaCombate(cheio, { note: '🔄 Esse cartão estava velho; este é o atual.' }));
   assert.ok(t.cabe, `${t.texto} caracteres, ${t.componentes} componentes`);
   assert.ok(medir(telaFim({ ...cheio, fim: { vencedor: 'jogador' } }, { recompensa: { pago: 60, subiu: 1 } })).cabe);
+});
+
+test('Namekusejin: regeneração passiva, cura com recarga que não cobra de vida cheia, Braços Esticados puxa', () => {
+  const nos = ['celulas_vivas', 'regeneracao_namekusejin', 'bracos_esticados', 'regeneracao_perfeita'];
+  let e = poe(luta(nos, B.INIMIGOS.soldado), { x: 1, y: 3 }, { x: 4, y: 3 });
+  assert.throws(() => aplicar(e, { tipo: 'habilidade', id: 'regeneracao_namekusejin' }), /vida já está cheia/);
+  assert.equal(porId(e, 'j').ki, 100, 'recusa não cobra');
+  const puxado = aplicar(e, { tipo: 'habilidade', id: 'bracos_esticados' });
+  assert.ok(rival(puxado).pos.x < 4, 'o alvo veio para perto');
+  porId(e, 'j').hp = 40;
+  const curado = aplicar(e, { tipo: 'habilidade', id: 'regeneracao_namekusejin' });
+  assert.equal(porId(curado, 'j').hp, 70, '30% de 100');
+  assert.throws(() => aplicar(curado, { tipo: 'habilidade', id: 'regeneracao_namekusejin' }), /recarga|ação comum/);
+  const virou = aplicar(curado, { tipo: 'passar' });
+  assert.ok(porId(virou, 'j').hp > 0);
+  e = poe(luta(nos), { x: 1, y: 3 }, { x: 8, y: 2 });
+  porId(e, 'j').hp = 40;
+  e = aplicar(e, { tipo: 'habilidade', id: 'regeneracao_perfeita' });
+  assert.equal(bonusDe(porId(e, 'j')).hpPorTurno, 8, '3 da passiva + 5 da forma');
+  assert.equal(porId(aplicar(e, { tipo: 'passar' }), 'j').hp, 48);
 });
 
 // ---------- site ----------

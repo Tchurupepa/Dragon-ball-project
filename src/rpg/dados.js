@@ -19,7 +19,7 @@ export const ORIGENS = {
 export const RACAS = {
   humano: { nome: 'Humano', emoji: '🧑', raridade: 'comum', peso: 4000, resumo: 'Aprende rápido e gasta o Ki como ninguém.' },
   alien: { nome: 'Alien', emoji: '👽', raridade: 'comum', peso: 2500, resumo: 'Vitalidade estranha e corpo que se adapta.' },
-  androide: { nome: 'Androide', emoji: '🤖', raridade: 'rara', peso: 1800, resumo: 'Reator interno: Ki que se renova sozinho.' },
+  namekusejin: { nome: 'Namekusejin', emoji: '🐌', raridade: 'rara', peso: 1800, resumo: 'Corpo que se refaz: quem quer vencer precisa derrubar de uma vez.' },
   saiyajin: { nome: 'Saiyajin', emoji: '🐒', raridade: 'epica', peso: 1200, resumo: 'Nascido para lutar; vira lenda quando passa do limite.' },
   arcosiano: { nome: 'Arcosiano', emoji: '❄️', raridade: 'lendaria', peso: 500, resumo: 'Sobrevivente frio, com formas que escondem o verdadeiro poder.' },
 };

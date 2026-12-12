@@ -37,5 +37,6 @@ export const REGUA = {
   rank: [['D', 18], ['C', 24], ['B', 32], ['A', 40], ['S', Infinity]], // dano x1,15 se for área
   pontos: { raiz: 1, passiva: 2, D: 1, C: 3, B: 4, A: 6, S: 10 },
   formaDanoMax: 30,
-  tetos: { danoPct: 40, vidaPct: 35, movCasas: 2, descontoPct: 20, reducaoPct: 35, meteoroPp: 10, kiPorTurno: 15, hpPorTurno: 5 },
+  cura: { pctMax: 35, recargaMin: 3 }, // habilidade de cura: % máx. da vida por uso e recarga mínima
+  tetos: { danoPct: 40, vidaPct: 35, movCasas: 2, descontoPct: 20, reducaoPct: 35, meteoroPp: 10, kiPorTurno: 15, hpPorTurno: 8 },
 };

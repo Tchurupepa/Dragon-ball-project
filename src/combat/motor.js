@@ -117,10 +117,17 @@ function usarHabilidade(e, ator, id) {
   const alvo = alvoDe(e, ator);
   if (n.tipo === 'tecnica' && (!alvo || distancia(ator.pos, alvo.pos) > n.alcance)) throw new ErroDeCombate(`Alvo fora de alcance (máx. ${n.alcance}).`);
   if (n.tipo === 'forma' && ator.forma) throw new ErroDeCombate('Você já está transformado.');
+  if (n.tipo === 'cura' && ator.hp >= ator.hpMax) throw new ErroDeCombate('Sua vida já está cheia.');
   // ---- daqui para baixo cobra ----
   ator.ki -= custo;
   ator.usouComum = true;
   ator.recargas[id] = n.recarga;
+  if (n.tipo === 'cura') {
+    const antes = ator.hp;
+    ator.hp = Math.min(ator.hpMax, ator.hp + Math.round((ator.hpMax * n.curaPct) / 100));
+    registrar(e, `${n.emoji} **${ator.nome}** usa **${n.nome}** e recupera ${ator.hp - antes} de vida (${ator.hp}/${ator.hpMax}).`);
+    return;
+  }
   if (n.tipo === 'forma') {
     ator.forma = { id, nome: n.nome, turnos: n.turnos, bonus: n.bonus };
     const novo = movimentoDe(ator);

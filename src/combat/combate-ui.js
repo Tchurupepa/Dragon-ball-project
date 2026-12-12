@@ -40,7 +40,7 @@ export function telaCombate(e, { note = null } = {}) {
       const n = NOS[h];
       const rec = dono.recargas[h] ?? 0;
       const trava = rec >= 99 ? 'usada' : rec ? `recarga ${rec}` : dono.ki < custoDe(dono, n) ? 'sem Ki'
-        : n.tipo === 'tecnica' && dist > n.alcance ? 'fora de alcance' : null;
+        : n.tipo === 'tecnica' && dist > n.alcance ? 'fora de alcance' : n.tipo === 'cura' && dono.hp >= dono.hpMax ? 'vida cheia' : null;
       return { label: `${n.nome}${trava ? ` (${trava})` : ''}`.slice(0, 100), value: h, emoji: n.emoji, description: regrasDe(n).join(' · ').slice(0, 100) };
     });
     rows.push(new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId(id('hab')).setPlaceholder('✨ Usar uma técnica')

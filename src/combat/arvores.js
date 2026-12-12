@@ -1,5 +1,6 @@
 // As árvores: fonte ÚNICA para o site, o combate e a régua. Cada nó descreve o EFEITO; custo, rank, pontos e requisito saem da régua.
-// Tipos: raiz | passiva (bonus) | tecnica (dano, alcance, recarga, empurra, puxa, area, unico) | forma (transformação: custo, turnos, bonus).
+// Tipos: raiz | passiva (bonus) | tecnica (dano, alcance, recarga, empurra, puxa, area, unico) | forma (transformação: custo, turnos, bonus)
+//        | cura (curaPct da vida máxima, custo, recarga; o rank vem escrito).
 import { ZENKAI } from '../rpg/balance.js';
 import { REGUA } from './balance.js';
 import { custoSugerido, rankDe } from './regua.js';
@@ -8,6 +9,8 @@ const raiz = (id, nome) => ({ id, nome, tipo: 'raiz', nivel: 1, requer: [] });
 const passiva = (id, nome, nivel, requer, bonus) => ({ id, nome, tipo: 'passiva', nivel, requer, bonus });
 const tecnica = (id, nome, emoji, nivel, requer, efeito) => ({ id, nome, emoji, tipo: 'tecnica', nivel, requer, alcance: 1, recarga: 0, ...efeito });
 const forma = (id, nome, emoji, nivel, requer, custo, turnos, bonus) => ({ id, nome, emoji, tipo: 'forma', nivel, requer, custo, turnos, recarga: 99, bonus });
+
+const cura = (id, nome, emoji, nivel, requer, rank, custo, curaPct, recarga) => ({ id, nome, emoji, tipo: 'cura', nivel, requer, rank, custo, curaPct, recarga });
 
 /** Completa custo, rank, pontos e requisito (= soma dos pontos do caminho até o nó). */
 function arvore(meta, nos) {
@@ -76,13 +79,14 @@ export const ARVORES = [
     passiva('regeneracao', 'Regeneração', 8, ['vigor_alienigena'], { hpPorTurno: 4 }),
     forma('forma_gigante', 'Forma Gigante', '🟢', 20, ['sentidos_agucados', 'regeneracao'], 30, 3, { danoPct: 15, reducaoPct: 15 }),
   ]),
-  arvore({ id: 'androide', nome: 'Linhagem Androide', raca: 'androide' }, [
-    raiz('nucleo_artificial', 'Núcleo Artificial'),
-    passiva('reator_interno', 'Reator Interno', 3, ['nucleo_artificial'], { kiPorTurno: 4 }),
-    passiva('blindagem', 'Blindagem', 3, ['nucleo_artificial'], { reducaoPct: 8 }),
-    passiva('absorcao_de_energia', 'Absorção de Energia', 8, ['reator_interno'], { descontoPct: 10 }),
-    passiva('sensores', 'Sensores de Combate', 8, ['blindagem'], { meteoroPp: 1 }),
-    forma('modo_ilimitado', 'Modo Ilimitado', '♾️', 20, ['absorcao_de_energia', 'sensores'], 20, 4, { danoPct: 20, kiPorTurno: 6 }),
+  arvore({ id: 'namekusejin', nome: 'Linhagem Namekusejin', raca: 'namekusejin' }, [
+    raiz('sangue_de_namek', 'Sangue de Namek'),
+    passiva('celulas_vivas', 'Células Vivas', 3, ['sangue_de_namek'], { hpPorTurno: 3 }),
+    passiva('corpo_elastico', 'Corpo Elástico', 3, ['sangue_de_namek'], { vidaPct: 10 }),
+    cura('regeneracao_namekusejin', 'Regeneração Namekusejin', '💚', 8, ['celulas_vivas'], 'C', 30, 30, 3),
+    tecnica('bracos_esticados', 'Braços Esticados', '🫲', 8, ['corpo_elastico'], { dano: 14, alcance: 3, puxa: 2, recarga: 1 }),
+    tecnica('makankosappo', 'Makankosappo', '🌀', 15, ['bracos_esticados'], { dano: 30, alcance: 6, recarga: 3 }),
+    forma('regeneracao_perfeita', 'Regeneração Perfeita', '🟩', 20, ['regeneracao_namekusejin', 'makankosappo'], 30, 3, { hpPorTurno: 5, reducaoPct: 10 }),
   ]),
   arvore({ id: 'arcosiano', nome: 'Linhagem Arcosiana', raca: 'arcosiano' }, [
     raiz('linhagem_fria', 'Linhagem Fria'),
@@ -98,7 +102,7 @@ export const REGISTRO = Object.fromEntries(ARVORES.map((a) => [a.id, a]));
 /** Todos os nós por id (ids são únicos entre as árvores; um teste trava). */
 export const NOS = Object.fromEntries(ARVORES.flatMap((a) => a.nos.map((n) => [n.id, { ...n, arvore: a.id }])));
 /** Vai para o menu de técnicas do combate. */
-export const ehAtiva = (n) => n?.tipo === 'tecnica' || n?.tipo === 'forma';
+export const ehAtiva = (n) => ['tecnica', 'forma', 'cura'].includes(n?.tipo);
 
 const ROTULO = {
   danoPct: (v) => `+${v}% de dano`, vidaPct: (v) => `+${v}% de vida`, movCasas: (v) => `+${v} casa de movimento`, kiPorTurno: (v) => `+${v} de Ki por turno`,
@@ -112,7 +116,9 @@ export function regrasDe(n) {
     p.push(`dano ${n.dano}${n.area ? ' em área' : ''}`, `${n.custo} de Ki`, `alcance ${n.alcance}`);
     p.push(n.unico ? '1 uso por luta' : n.recarga ? `recarga ${n.recarga}` : 'sem recarga');
     if (n.empurra) p.push(`empurra ${n.empurra}`);
+    if (n.puxa) p.push(`puxa ${n.puxa}`);
   }
+  if (n.tipo === 'cura') p.push(`cura ${n.curaPct}% da vida máxima`, `${n.custo} de Ki`, `recarga ${n.recarga}`);
   if (n.tipo === 'forma') p.push(`transformação por ${n.turnos} turnos`, `${n.custo} de Ki`, '1 uso por luta');
   for (const [k, f] of Object.entries(ROTULO)) if (n.bonus?.[k]) p.push(f(n.bonus[k]));
   if (n.efeito) p.push(n.efeito);

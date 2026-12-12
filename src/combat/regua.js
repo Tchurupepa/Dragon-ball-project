@@ -36,6 +36,11 @@ export function auditarArvore(arvore) {
       if (pct > (n.unico ? REGUA.custoPctPool.maxUnico : REGUA.custoPctPool.max)) a(`custo ${pct}% do pool`);
       if (n.dano / n.custo < REGUA.danoPorKiMin) a(`dano por Ki ${(n.dano / n.custo).toFixed(2)} abaixo de ${REGUA.danoPorKiMin}`);
     }
+    if (n.tipo === 'cura') {
+      if (n.curaPct > REGUA.cura.pctMax) a(`cura ${n.curaPct}% passa de ${REGUA.cura.pctMax}%`);
+      if (n.recarga < REGUA.cura.recargaMin) a('cura com recarga curta demais');
+      if ((n.custo / POOL_KI) * 100 > REGUA.custoPctPool.max) a('cura cara demais');
+    }
     if (n.tipo === 'forma' && (n.bonus.danoPct ?? 0) > REGUA.formaDanoMax) a('transformação com dano acima do máximo');
   }
   return avisos;

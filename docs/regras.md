@@ -8,7 +8,7 @@ A ficha nasce com 4 pontos e ganha 4 por nível. Patentes: Recruta, Guerreiro (1
 |---|---|---|---|
 | Humano | 40% | gasta pouco Ki, mais Golpe Meteoro | Potencial Liberado |
 | Alien | 25% | vida, redução e regeneração | Forma Gigante |
-| Androide | 18% | Ki que volta sozinho | Modo Ilimitado |
+| Namekusejin | 18% | regeneração e braços elásticos | Regeneração Perfeita |
 | Saiyajin | 12% | dano e vida | Super Saiyajin |
 | Arcosiano | 5% | telecinese e dano | Forma Final |
 

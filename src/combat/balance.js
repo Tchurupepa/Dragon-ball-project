@@ -38,5 +38,19 @@ export const REGUA = {
   pontos: { raiz: 1, passiva: 2, D: 1, C: 3, B: 4, A: 6, S: 10 },
   formaDanoMax: 30,
   cura: { pctMax: 35, recargaMin: 3 }, // habilidade de cura: % máx. da vida por uso e recarga mínima
-  tetos: { danoPct: 40, vidaPct: 35, movCasas: 2, descontoPct: 20, reducaoPct: 35, meteoroPp: 10, kiPorTurno: 15, hpPorTurno: 8 },
+  reacao: { recargaMin: 3 }, // reação automática: recarga mínima (o custo segue o teto de % do pool)
+  sentir: { alvosMax: 2, turnosMax: 3, esquivaMax: 15, recargaMin: 3 },
+  // Ki Control: carregar recupera mais que Concentrar (RECUPERAR_KI), mas com recarga; doar e elevar valem 1x por luta.
+  carregar: { kiMax: 45, recargaMin: 2 },
+  doar: { pctMax: 40 },
+  elevar: { danoMax: 12, turnosMax: 2 }, // soma com qualquer transformação, por isso o teto de dano sobe (50)
+  // Variantes de raça: o Ozaru dá dano mas pode tirar o controle; `controleOzaru` (pp) corta esse risco; 100 = controlado.
+  ozaru: { descontroleMax: 60 },
+  tetos: {
+    danoPct: 50, vidaPct: 35, movCasas: 2, descontoPct: 25, reducaoPct: 35, meteoroPp: 10, kiPorTurno: 15, hpPorTurno: 12, fisicoPct: 50, esquivaPct: 35,
+    desesperoPct: 30, // +% de dano com a vida em 50% ou menos
+    controleOzaru: 100,
+    // fora de luta (esperam treinos e economia): ganhos de Zenkai, pontos de treino, dinheiro e custo de criação
+    zenkaiPct: 100, treinoPct: 40, dinheiroPct: 50, tempoCriacaoPct: 50, materiaisPct: 50,
+  },
 };

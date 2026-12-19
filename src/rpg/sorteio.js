@@ -1,7 +1,7 @@
 // Sorteio de origem, raça e talento. Regra pura; `rng(min, max)` injetável ([min, max), como node:crypto.randomInt).
 import { randomInt } from 'node:crypto';
 import { PESO_TALENTO, PITY } from './balance.js';
-import { ORIGENS, RACAS, RARIDADES, TALENTOS } from './dados.js';
+import { ORIGENS, RACAS, RARIDADES, TALENTOS, VARIANTES } from './dados.js';
 
 export function sortearPorPeso(pesos, rng = randomInt) {
   const entradas = Object.entries(pesos).filter(([, p]) => p > 0);
@@ -15,6 +15,11 @@ export function sortearPorPeso(pesos, rng = randomInt) {
 const pesosDe = (t) => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.peso]));
 export const sortearOrigem = (rng = randomInt) => sortearPorPeso(pesosDe(ORIGENS), rng);
 export const sortearRaca = (rng = randomInt) => sortearPorPeso(pesosDe(RACAS), rng);
+
+/** Sorteia a variante da raça (null se a raça não tem variantes). */
+export function sortearVariante(raca, rng = randomInt) {
+  return VARIANTES[raca] ? sortearPorPeso(pesosDe(VARIANTES[raca]), rng) : null;
+}
 
 const ordem = (r) => RARIDADES.indexOf(r);
 /** Piso garantido pelo pity (só sobe a raridade), ou null. */

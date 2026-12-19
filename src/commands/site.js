@@ -14,6 +14,6 @@ export async function execute(i) {
   return i.reply(panel({
     color: COR.servidor, title: '🌐 Site das árvores', sub: 'Compre habilidades e receba no bot', ephemeral: true,
     blocks: [`### 🔑 Seu acesso\n[Abrir o site](${link})\n-# O link é só seu, vale 10 minutos e funciona uma vez.`],
-    foot: 'Depois de comprar, use /combate: as técnicas compradas já aparecem lá.',
+    foot: 'As habilidades compradas ficam salvas na sua ficha.',
   }));
 }

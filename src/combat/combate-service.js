@@ -29,7 +29,7 @@ export function iniciarTreino(db, canal, dono, { nomeDiscord, arvore = null, ini
     if (getCombateDoJogador(db, dono)) throw new ErroDeCombate('Você já está em outra luta. Termine ou fuja dela primeiro.');
     const ficha = getFicha(db, dono);
     const nos = new Set(nosComprados(db, dono));
-    if (arvore) for (const n of REGISTRO[arvore].nos) nos.add(n.id);
+    if (arvore) for (const n of REGISTRO[arvore].nos) if (!n.raca || n.raca === ficha?.raca) nos.add(n.id); // nó de raça respeita a raça
     const estado = criarCombate({
       jogador: {
         id: dono, nome: ficha?.name ?? nomeDiscord ?? 'Lutador', emoji: '🥋', vidaMax: ficha ? derivados(ficha).vidaMax : 100,

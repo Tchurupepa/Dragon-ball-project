@@ -1,9 +1,9 @@
 // Serviço da ficha: regras + banco, sem Discord. Toda mudança é uma transação; o que "paga uma vez" tem ledger.
 import { randomInt } from 'node:crypto';
 import { GIROS_INICIAIS, HISTORIA, IDADE, NOME, PONTOS_INICIAIS } from './balance.js';
-import { ATRIBUTOS, RACAS, GRAUS, ORIGENS } from './dados.js';
+import { ATRIBUTOS, RACAS, GRAUS, ORIGENS, VARIANTES } from './dados.js';
 import { aplicarXp, promover } from './progressao.js';
-import { sortearRaca, sortearOrigem, sortearTalento } from './sorteio.js';
+import { sortearRaca, sortearOrigem, sortearTalento, sortearVariante } from './sorteio.js';
 
 /** Erro com mensagem boa para mostrar ao jogador. */
 export class ErroDeFicha extends Error {}
@@ -58,12 +58,13 @@ export function iniciarRascunho(db, id, dados, rng = randomInt) {
     if (getRascunho(db, id)) throw new ErroDeFicha('Você já tem um rascunho aberto. Continue ou cancele o atual.');
     const origem = sortearOrigem(rng);
     const raca = sortearRaca(rng);
+    const variante = sortearVariante(raca, rng);
     const s = sortearTalento({ pity: lerPity(db, id), rng });
     const { talento, raridade } = s;
     gravarPity(db, id, s.pity);
-    db.prepare(`INSERT INTO sheet_sessions (discord_id, name, age, story, origem, raca, talento, talento_raridade,
-      giros_origem, giros_raca, giros_talento, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, nome, idade, historia, origem, raca, talento, raridade, GIROS_INICIAIS.origem, GIROS_INICIAIS.raca, GIROS_INICIAIS.talento, Date.now());
+    db.prepare(`INSERT INTO sheet_sessions (discord_id, name, age, story, origem, raca, variante, talento, talento_raridade,
+      giros_origem, giros_raca, giros_talento, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(id, nome, idade, historia, origem, raca, variante, talento, raridade, GIROS_INICIAIS.origem, GIROS_INICIAIS.raca, GIROS_INICIAIS.talento, Date.now());
     return getRascunho(db, id);
   });
 }
@@ -80,7 +81,7 @@ export function girar(db, id, eixo, rng = randomInt) {
     const gasto = db.prepare(`UPDATE sheet_sessions SET ${coluna} = ${coluna} - 1 WHERE discord_id = ? AND ${coluna} > 0`).run(id);
     if (Number(gasto.changes) !== 1) throw new ErroDeFicha('Você não tem mais giros neste eixo.');
 
-    let { origem, raca, talento, talento_raridade: raridade } = r;
+    let { origem, raca, variante, talento, talento_raridade: raridade } = r;
     const sortearTal = () => {
       const s = sortearTalento({ raca, pity: lerPity(db, id), rng });
       gravarPity(db, id, s.pity);
@@ -88,10 +89,10 @@ export function girar(db, id, eixo, rng = randomInt) {
       raridade = s.raridade;
     };
     if (eixo === 'origem') origem = sortearOrigem(rng);
-    else if (eixo === 'raca') raca = sortearRaca(rng);
+    else if (eixo === 'raca') { raca = sortearRaca(rng); variante = sortearVariante(raca, rng); } // a variante é sorteada junto com a raça
     else sortearTal();
-    db.prepare('UPDATE sheet_sessions SET origem = ?, raca = ?, talento = ?, talento_raridade = ?, updated_at = ? WHERE discord_id = ?')
-      .run(origem, raca, talento, raridade, Date.now(), id);
+    db.prepare('UPDATE sheet_sessions SET origem = ?, raca = ?, variante = ?, talento = ?, talento_raridade = ?, updated_at = ? WHERE discord_id = ?')
+      .run(origem, raca, variante, talento, raridade, Date.now(), id);
     return getRascunho(db, id);
   });
 }
@@ -107,9 +108,9 @@ export function confirmarFicha(db, id) {
     if (!r) throw new ErroDeFicha('Você não tem um rascunho aberto.');
     if (getFicha(db, id)) throw new ErroDeFicha('Você já tem uma ficha.');
     const atributos = Object.fromEntries(Object.keys(ATRIBUTOS).map((k) => [k, ORIGENS[r.origem].bonus?.[k] ?? 0]));
-    db.prepare(`INSERT INTO characters (discord_id, name, age, story, origem, raca, talento, talento_raridade, grau, nivel, xp, pontos, atributos, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)`)
-      .run(id, r.name, r.age, r.story, r.origem, r.raca, r.talento, r.talento_raridade, GRAUS[0].id, PONTOS_INICIAIS, JSON.stringify(atributos), Date.now());
+    db.prepare(`INSERT INTO characters (discord_id, name, age, story, origem, raca, variante, talento, talento_raridade, grau, nivel, xp, pontos, atributos, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?)`)
+      .run(id, r.name, r.age, r.story, r.origem, r.raca, r.variante, r.talento, r.talento_raridade, GRAUS[0].id, PONTOS_INICIAIS, JSON.stringify(atributos), Date.now());
     db.prepare('DELETE FROM sheet_sessions WHERE discord_id = ?').run(id);
     return getFicha(db, id);
   });
@@ -138,3 +139,4 @@ export function concederXp(db, id, quantidade, fonte, ref) {
 
 export const nomeDaOrigem = (id) => ORIGENS[id]?.nome ?? id;
 export const nomeDaRaca = (id) => RACAS[id]?.nome ?? id;
+export const nomeDaVariante = (raca, variante) => VARIANTES[raca]?.[variante]?.nome ?? null;

@@ -17,12 +17,44 @@ export const ORIGENS = {
 
 /** Eixo 2: raça. Cada uma tem a sua árvore de passivas, que culmina numa transformação (src/combat/arvores.js). */
 export const RACAS = {
-  humano: { nome: 'Humano', emoji: '🧑', raridade: 'comum', peso: 4000, resumo: 'Aprende rápido e gasta o Ki como ninguém.' },
-  alien: { nome: 'Alien', emoji: '👽', raridade: 'comum', peso: 2500, resumo: 'Vitalidade estranha e corpo que se adapta.' },
-  namekusejin: { nome: 'Namekusejin', emoji: '🐌', raridade: 'rara', peso: 1800, resumo: 'Corpo que se refaz: quem quer vencer precisa derrubar de uma vez.' },
-  saiyajin: { nome: 'Saiyajin', emoji: '🐒', raridade: 'epica', peso: 1200, resumo: 'Nascido para lutar; vira lenda quando passa do limite.' },
+  humano: { nome: 'Humano', emoji: '🧑', raridade: 'comum', peso: 5500, resumo: 'Aprende rápido e gasta o Ki como ninguém.' },
+  namekusejin: { nome: 'Namekusejin', emoji: '🐌', raridade: 'rara', peso: 2500, resumo: 'Corpo que se refaz: quem quer vencer precisa derrubar de uma vez.' },
+  saiyajin: { nome: 'Saiyajin', emoji: '🐒', raridade: 'epica', peso: 1500, resumo: 'Nascido para lutar; vira lenda quando passa do limite.' },
   arcosiano: { nome: 'Arcosiano', emoji: '❄️', raridade: 'lendaria', peso: 500, resumo: 'Sobrevivente frio, com formas que escondem o verdadeiro poder.' },
 };
+
+/**
+ * Variantes de cada raça (sorteadas junto com a raça; o peso é relativo dentro da raça). Cada uma tem a sua árvore (src/combat/arvores.js).
+ * Quem ficou sem variante (ficha antiga) vale como a de maior peso da raça.
+ */
+export const VARIANTES = {
+  humano: {
+    artista_marcial: { nome: 'Artista Marcial', emoji: '🥋', peso: 55, resumo: 'Corpo a corpo: socos, chutes e disciplina.' },
+    genio: { nome: 'Gênio', emoji: '🧪', peso: 35, resumo: 'Esquiva e engenhocas: radar, sala de gravidade e fortuna.' },
+    tres_olhos: { nome: 'Três Olhos', emoji: '👁️', peso: 10, resumo: 'O Ki em primeiro lugar: mais Ki, menos custo e raios do terceiro olho.' },
+  },
+  saiyajin: {
+    baixa: { nome: 'Classe Baixa', emoji: '🪨', peso: 60, resumo: 'Cresce na dor: quanto menos vida, mais dano.' },
+    media: { nome: 'Classe Média', emoji: '⚔️', peso: 30, resumo: 'Mais ganhos de Zenkai e mais facilidade para controlar o Ozaru.' },
+    alta: { nome: 'Classe Alta', emoji: '👑', peso: 10, resumo: 'Ganhos enormes de Zenkai e o Ozaru sob controle.' },
+  },
+  arcosiano: {
+    comum: { nome: 'Comum', emoji: '❄️', peso: 65, resumo: 'Disciplina de treino e golpes mortais.' },
+    mutante: { nome: 'Mutante', emoji: '🧬', peso: 28, resumo: 'Corpo que se adapta e treina mais.' },
+    imperial: { nome: 'Imperial', emoji: '🏛️', peso: 7, resumo: 'O maior bônus de treino e golpes imperiais.' },
+  },
+  namekusejin: {
+    cla_guerreiro: { nome: 'Clã Guerreiro', emoji: '🛡️', peso: 50, resumo: 'Corpo a corpo e regeneração de batalha.' },
+    cla_dragao: { nome: 'Clã Dragão', emoji: '🐉', peso: 40, resumo: 'Curas e a melhor regeneração.' },
+    demoniaca: { nome: 'Linhagem Demoníaca', emoji: '😈', peso: 10, resumo: 'Corpo a corpo, Ki e regeneração.' },
+  },
+};
+/** Variante efetiva de uma ficha: a gravada ou, se faltar, a de maior peso da raça (null se a raça não tem). */
+export function varianteDe(ficha) {
+  const v = VARIANTES[ficha?.raca];
+  if (!v) return null;
+  return v[ficha.variante] ? ficha.variante : Object.entries(v).sort((a, b) => b[1].peso - a[1].peso)[0][0];
+}
 
 /** Eixo 3: talento (passiva de nascença, sorteada com pity). Mítica não sai por sorteio. */
 export const TALENTOS = {

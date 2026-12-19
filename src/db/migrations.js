@@ -63,6 +63,17 @@ export const MIGRATIONS = [
       db.exec('CREATE TABLE recargas (discord_id TEXT NOT NULL, chave TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (discord_id, chave))');
     },
   },
+  {
+    version: 5,
+    name: 'Variantes de raça: coluna variante na ficha e no rascunho (ficha antiga ganha a variante mais comum da raça)',
+    up(db) {
+      db.exec('ALTER TABLE sheet_sessions ADD COLUMN variante TEXT; ALTER TABLE characters ADD COLUMN variante TEXT;');
+      const padrao = { humano: 'artista_marcial', saiyajin: 'baixa', arcosiano: 'comum', namekusejin: 'cla_guerreiro' };
+      for (const tabela of ['characters', 'sheet_sessions']) {
+        for (const [raca, variante] of Object.entries(padrao)) db.prepare(`UPDATE ${tabela} SET variante = ? WHERE raca = ?`).run(variante, raca);
+      }
+    },
+  },
 ];
 
 export function migrate(db, migrations = MIGRATIONS) {

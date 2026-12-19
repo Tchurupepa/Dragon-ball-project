@@ -42,6 +42,7 @@ async function tratar(i, escolha) {
     const acoes = {
       mover: () => { const [dx, dy] = arg.split(',').map(Number); return { tipo: 'mover', dx, dy }; },
       atacar: () => ({ tipo: 'atacar' }), hab: () => ({ tipo: 'habilidade', id: escolha }),
+      reagir: () => ({ tipo: 'reagir', usar: arg === 'sim' }),
       recuperar: () => ({ tipo: 'recuperar' }), stamina: () => ({ tipo: 'recuperar_stamina' }), passar: () => ({ tipo: 'passar' }),
     };
     if (!acoes[acao]) return;

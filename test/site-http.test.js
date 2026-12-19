@@ -45,7 +45,7 @@ test('HTTP: página de verdade, cabeçalhos, 401 sem sessão, 403 de outra orige
     assert.ok((await p.text()).startsWith('<!doctype html>'));
     assert.equal(p.headers.get('cache-control'), 'no-store');
     assert.match(p.headers.get('content-security-policy'), /script-src 'self'/);
-    assert.equal((await post(base, '/api/buy', { arvore: 'ki', no: 'despertar_do_ki' })).status, 401);
+    assert.equal((await post(base, '/api/buy', { arvore: 'tartaruga', no: 'ensinamentos_da_tartaruga' })).status, 401);
     assert.equal((await post(base, '/api/buy', {}, { Origin: 'http://evil.example' })).status, 403);
     assert.equal((await fetch(`${base}/package.json`)).status, 404);
   } finally { await fechar(); }
@@ -59,7 +59,7 @@ test('HTTP: link do /site → cookie → compra → saldo', async () => {
     assert.ok(cookie.startsWith(`${COOKIE}=`));
     const e = await (await fetch(`${base}/api/state`, { headers: { Cookie: cookie } })).json();
     assert.equal(e.char.pontos, 4);
-    const c = await (await post(base, '/api/buy', { arvore: 'ki', no: 'despertar_do_ki' }, { Cookie: cookie })).json();
+    const c = await (await post(base, '/api/buy', { arvore: 'tartaruga', no: 'ensinamentos_da_tartaruga' }, { Cookie: cookie })).json();
     assert.equal(c.state.char.pontos, 3);
   } finally { await fechar(); }
 });

@@ -4,7 +4,7 @@ import { COR, corDeGrau } from '../ui/cores.js';
 import { cortar } from '../ui/limites.js';
 import { item, lista, panel, progresso } from '../ui/panel.js';
 import { HISTORIA, IDADE, NOME } from './balance.js';
-import { ATRIBUTOS, RACAS, NOME_RARIDADE, ORIGENS, TALENTOS, nomeDoGrau } from './dados.js';
+import { ATRIBUTOS, RACAS, NOME_RARIDADE, ORIGENS, TALENTOS, VARIANTES, nomeDoGrau, varianteDe } from './dados.js';
 import { derivados, xpParaSubir } from './progressao.js';
 
 const botao = (id, rotulo, emoji, estilo = ButtonStyle.Secondary, desativado = false) =>
@@ -41,6 +41,12 @@ export function modalCriar(id) {
   );
 }
 
+/** Linha da variante (vazia se a raça não tiver variantes). */
+function blocoVariante(f) {
+  const v = VARIANTES[f.raca]?.[varianteDe(f)];
+  return v ? `\n${item(`${v.emoji} Variante **${v.nome}**`, v.resumo)}` : '';
+}
+
 /** Resumo do sorteio atual com os botões de giro e de confirmação. */
 export function telaRascunho(r, { note = null } = {}) {
   const o = ORIGENS[r.origem];
@@ -52,7 +58,7 @@ export function telaRascunho(r, { note = null } = {}) {
     note,
     blocks: [
       `### ${o.emoji} Origem\n${item(`**${o.nome}** · ${NOME_RARIDADE[o.raridade]}`)}`,
-      `### ${c.emoji} Raça\n${item(`**${c.nome}** · ${NOME_RARIDADE[c.raridade]}`, c.resumo)}`,
+      `### ${c.emoji} Raça\n${item(`**${c.nome}** · ${NOME_RARIDADE[c.raridade]}`, c.resumo)}${blocoVariante(r)}`,
       blocoTalento(r.talento, r.talento_raridade),
     ],
     foot: `Giros restantes: origem ${r.giros_origem} · raça ${r.giros_raca} · talento ${r.giros_talento}`,
@@ -78,7 +84,7 @@ export function telaFicha(f, { note = null, ephemeral = false } = {}) {
   return panel({
     color: corDeGrau(f.grau, COR.personagem),
     title: `🥋 ${f.name}`,
-    sub: `${o.nome} · ${c.nome} · ${nomeDoGrau(f.grau)}`,
+    sub: `${o.nome} · ${c.nome}${VARIANTES[f.raca]?.[varianteDe(f)] ? ` (${VARIANTES[f.raca][varianteDe(f)].nome})` : ''} · ${nomeDoGrau(f.grau)}`,
     note,
     blocks: [
       blocoTalento(f.talento, f.talento_raridade),

@@ -10,7 +10,8 @@ Bot de RP de Dragon Ball para Discord (discord.js v14, SQLite) com site de árvo
 `npm test` roda os testes · `npm run regua` imprime a tabela das árvores.
 
 ## Comandos
-`/ficha` · `/perfil` · `/combate [inimigo] [arvore]` · `/site` · `/ping`
+`/ficha` · `/perfil` · `/site` · `/ping`
+O `/combate` está desativado por enquanto (o motor, as telas e os testes continuam no código). O comando guardado está em `docs/arquivado/combate-comando.js.txt`; para reativar, copie-o para `src/commands/combate.js` e rode `npm run deploy`.
 
 ## Regras
 Veja [docs/regras.md](docs/regras.md).

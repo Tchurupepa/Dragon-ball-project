@@ -14,7 +14,7 @@ test('Zenkai é uma passiva comum (2 pontos, sem rank), com descrição e regra 
   assert.equal(NOS.zenkai.pontos, 2);
   assert.ok(NOS.zenkai.descricao);
   assert.match(regrasDe(NOS.zenkai).join(' '), /menos de 15% de vida.*50% dos pontos.*1 vez a cada 3 dias/);
-  assert.equal(REGISTRO.saiyajin.nos.find((n) => n.id === 'super_saiyajin').requisito, REGISTRO.saiyajin.nos.reduce((s, n) => s + n.pontos, 0));
+  assert.equal(REGISTRO.saiyajin.nos.find((n) => n.id === 'ozaru').requisito, REGISTRO.saiyajin.nos.reduce((s, n) => s + n.pontos, 0));
 });
 
 test('Zenkai paga só abaixo de 15% de vida, metade do treino, fora da recarga de 3 dias', () => {

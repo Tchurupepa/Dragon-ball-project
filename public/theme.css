@@ -23,6 +23,10 @@ header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify
 .abas { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 12px; }
 .aba { white-space: nowrap; } .aba.ativa { border-color: var(--destaque); color: var(--destaque); font-weight: 600; } .aba.fechada { opacity: .65; }
 .aba small { color: var(--suave); }
+/* Mini abas das variantes, logo abaixo da aba da raça */
+.mini-abas { display: flex; gap: 6px; overflow-x: auto; padding: 0 0 6px 12px; margin: -6px 0 12px; border-left: 2px solid var(--borda); }
+.mini-aba { font: inherit; font-size: .9rem; cursor: pointer; white-space: nowrap; border: 1px solid var(--borda); border-radius: 999px; background: transparent; color: var(--suave); padding: 3px 12px; }
+.mini-aba.ativa { border-color: var(--destaque); color: var(--destaque); font-weight: 600; } .mini-aba.sua { color: var(--livre); } .mini-aba small { color: var(--suave); }
 .fechada-aviso { padding: 8px 12px; border: 1px dashed var(--borda); border-radius: 8px; color: var(--suave); }
 /* Palco da árvore: nós e galhos em posição absoluta (as medidas vêm do JS via element.style). Visual do nó igual em toda árvore. */
 .cena { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }

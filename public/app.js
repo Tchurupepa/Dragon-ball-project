@@ -50,6 +50,9 @@
   const ICONE = { OWNED: '✓', BUYABLE: '●', LOCKED: '🔒' };
   const ROTULO_STATUS = { OWNED: 'Comprado', BUYABLE: 'Disponível', LOCKED: 'Bloqueado' };
   const tipoDe = (no) => (no.rank ? `Rank ${no.rank}` : no.tipo === 'raiz' ? 'Raiz' : no.tipo === 'buff' ? 'Buff' : 'Passiva');
+  // No cartão de detalhe o tipo vem por extenso (no palco o cartão é pequeno e mostra só o rank).
+  const TIPOS = { chave: 'Ensinamento', reacao: 'Reação', sentir: 'Sentir', doar: 'Doar', carregar: 'Carregar', elevar: 'Elevar', cura: 'Cura', forma: 'Transformação', criacao: 'Fora de luta' };
+  const tipoLongo = (no) => (TIPOS[no.tipo] ? `${TIPOS[no.tipo]} · ${tipoDe(no)}` : tipoDe(no));
   const posX = (no) => no.col * PASSO_X;
   const posY = (no) => no.row * PASSO_Y;
 
@@ -106,7 +109,7 @@
   /** O cartão do nó escolhido: tudo que o jogador precisa saber, em um lugar só. */
   function detalhe(arv, no) {
     const filhos = [
-      el('div', { class: 'topo' }, el('h2', {}, no.nome), el('span', { class: 'selo' }, tipoDe(no))),
+      el('div', { class: 'topo' }, el('h2', {}, no.nome), el('span', { class: 'selo' }, tipoLongo(no))),
       el('div', { class: `situacao ${no.status.toLowerCase()}` }, `${ICONE[no.status]} ${ROTULO_STATUS[no.status]}`),
       el('div', { class: 'meta' }, `${no.pontos} ponto(s) · nível ${no.nivel} · caminho de ${no.requisito} ponto(s)`),
     ];
@@ -136,19 +139,29 @@
     const porId = Object.fromEntries(arv.nos.map((n) => [n.id, n]));
     const escolhido = porId[selecionado[arv.id]] ? selecionado[arv.id]
       : (arv.nos.find((n) => n.status === 'BUYABLE') ?? arv.nos.find((n) => n.row === 0)).id;
+    // Mini abas: a árvore da raça (base) + uma por variante; a variante da pessoa leva ★ (as outras são só leitura)
+    const baseDoGrupo = arv.variante ? estado.trees.find((t) => t.raca === arv.raca && !t.variante) : arv;
+    const variantes = arv.raca ? estado.trees.filter((t) => t.raca === arv.raca && t.variante) : [];
+    const miniAbas = variantes.length ? el('nav', { class: 'mini-abas', role: 'tablist', 'aria-label': 'Variantes da raça' },
+      [baseDoGrupo, ...variantes].map((t) => el('button', {
+        type: 'button', role: 'tab', class: `mini-aba${t.id === arv.id ? ' ativa' : ''}${t.variante && t.sua ? ' sua' : ''}`,
+        'aria-selected': String(t.id === arv.id), onclick: () => { arvoreAberta = t.id; location.hash = t.id; render(true); },
+      }, t.variante ? t.varianteNome : 'Raça', t.variante && t.sua ? ' ★' : '', el('small', {}, ` ${t.comprados}/${t.nos.length}`)))) : null;
     const palco = el('div', { class: 'palco' }, galhos(arv, porId), arv.nos.map((n) => noDoPalco(arv, n, escolhido)));
     palco.style.width = `${(arv.colunas - 1) * PASSO_X + LARG}px`;
     palco.style.height = `${(arv.linhas - 1) * PASSO_Y + ALT}px`;
     app.replaceChildren(...[
       el('header', {},
-        el('div', {}, el('h1', {}, c.nome), el('p', { class: 'sub' }, `Nível ${c.nivel} · ${c.raca} · ${c.origem}`)),
+        el('div', {}, el('h1', {}, c.nome), el('p', { class: 'sub' }, `Nível ${c.nivel} · ${c.raca}${c.variante ? ` (${c.variante})` : ''} · ${c.origem}`)),
         el('div', { class: 'saldo' }, el('strong', {}, String(c.pontos)), ' ponto(s) livre(s)', el('small', {}, `${c.gasto} gastos`)),
         el('button', { class: 'sair', type: 'button', onclick: async () => { await api('/auth/logout', {}); location.reload(); } }, 'Sair')),
       el('nav', { class: 'abas', role: 'tablist' },
-        estado.trees.map((t) => el('button', {
-          type: 'button', role: 'tab', class: `aba${t.id === arvoreAberta ? ' ativa' : ''}${t.aberta ? '' : ' fechada'}`,
-          'aria-selected': String(t.id === arvoreAberta), onclick: () => { arvoreAberta = t.id; location.hash = t.id; render(true); },
+        // as variantes não têm aba própria: aparecem como mini abas dentro da raça
+        estado.trees.filter((t) => !t.variante).map((t) => el('button', {
+          type: 'button', role: 'tab', class: `aba${t.id === baseDoGrupo.id ? ' ativa' : ''}${t.aberta ? '' : ' fechada'}`,
+          'aria-selected': String(t.id === baseDoGrupo.id), onclick: () => { arvoreAberta = t.id; location.hash = t.id; render(true); },
         }, t.nome, el('small', {}, ` ${t.comprados}/${t.nos.length}`)))),
+      miniAbas,
       arv.aberta ? null : el('p', { class: 'fechada-aviso' }, `Só leitura: ${arv.motivo}.`),
       el('div', { class: 'cena' }, el('div', { class: 'rolagem' }, palco), detalhe(arv, porId[escolhido])),
     ].filter(Boolean));

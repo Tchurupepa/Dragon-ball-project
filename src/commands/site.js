@@ -2,6 +2,7 @@
 import { SlashCommandBuilder } from 'discord.js';
 import { COR } from '../ui/cores.js';
 import { notice, panel } from '../ui/panel.js';
+import { guardarAvatar } from '../rpg/avatar.js';
 import { criarLink } from '../site/auth.js';
 import { siteConfig } from '../site/config.js';
 
@@ -10,7 +11,8 @@ export const data = new SlashCommandBuilder().setName('site').setDescription('Li
 export async function execute(i) {
   const cfg = siteConfig();
   if (!cfg.ligado) return i.reply(notice(COR.aviso, '🌐 Site desligado', 'O site ainda não foi ligado. A staff precisa definir SESSION_SECRET no .env.'));
-  const link = `${cfg.url}/auth/enter?t=${criarLink(i.user.id, cfg.segredo)}`;
+  guardarAvatar(i.client.db, i.user.id, i.user.avatar); // a foto aparece no topo do site
+  const link =`${cfg.url}/auth/enter?t=${criarLink(i.user.id, cfg.segredo)}`;
   return i.reply(panel({
     color: COR.servidor, title: '🌐 Site das árvores', sub: 'Compre habilidades e receba no bot', ephemeral: true,
     blocks: [`### 🔑 Seu acesso\n[Abrir o site](${link})\n-# O link é só seu, vale 10 minutos e funciona uma vez.`],

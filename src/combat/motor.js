@@ -2,10 +2,11 @@
 // Toda recusa acontece ANTES de cobrar; todo dano passa por UM funil. O que cada técnica/passiva faz vem dos nós das árvores.
 import { randomUUID } from 'node:crypto';
 import {
-  ATAQUE_BASICO, GRID, INVESTIDA, METEORO, MOV_BASE, MOV_MAX, POOL_KI, POOL_STAMINA, RECUPERAR_KI, RECUPERAR_STAMINA, REGUA,
+  ATAQUE_BASICO, BLOQUEIO, FUGA, GRID, INVESTIDA, METEORO, MOV_BASE, MOV_MAX, FOLEGO_POR_TURNO, POOL_FOLEGO, POOL_KI, RECUPERAR_FOLEGO, RECUPERAR_KI, REGUA,
   SESSION_VERSION, VELOCIDADE_POR_CASA,
 } from './balance.js';
 import { NOS, ehAtiva } from './arvores.js';
+import { bonusDeAtributos } from './atributos.js';
 import { custoDoPasso, distancia, empurrar, livre, puxar } from './grid.js';
 
 export class ErroDeCombate extends Error {}
@@ -23,10 +24,12 @@ export const bonusDe = (p) => somarBonus([p.passivo, p.forma?.bonus, p.sentindo?
 const movimentoDe = (p) => Math.min(MOV_MAX, MOV_BASE + Math.floor((p.velocidade ?? 0) / VELOCIDADE_POR_CASA) + (bonusDe(p).movCasas ?? 0));
 
 export function criarParticipante({ id, nome, lado, emoji, vidaMax, atributos = {}, nos = [], passivo = {}, ataque = null, pos }) {
-  const bonus = somarBonus([passivo, ...nos.map((n) => (NOS[n]?.tipo === 'passiva' ? NOS[n].bonus : null))]);
+  const bonus = somarBonus([passivo, bonusDeAtributos(atributos), ...nos.map((n) => (NOS[n]?.tipo === 'passiva' ? NOS[n].bonus : null))]);
   const vida = Math.round(vidaMax * (1 + (bonus.vidaPct ?? 0) / 100));
+  const kiMax = POOL_KI + Math.floor(bonus.kiMax ?? 0);
+  const folegoMax = POOL_FOLEGO + Math.floor(bonus.folegoMax ?? 0);
   const p = {
-    id, nome, lado, emoji, hp: vida, hpMax: vida, ki: POOL_KI, kiMax: POOL_KI, stamina: POOL_STAMINA, staminaMax: POOL_STAMINA, pos: { ...pos },
+    id, nome, lado, emoji, hp: vida, hpMax: vida, ki: kiMax, kiMax, folego: folegoMax, folegoMax, pos: { ...pos },
     velocidade: atributos.velocidade ?? 0, passivo: bonus,
     // o mesmo ensinamento comprado em duas árvores (ex.: Sentir o Ki) aparece uma vez só no menu
     habilidades: nos.filter((n, i) => ehAtiva(NOS[n]) && nos.findIndex((m) => ehAtiva(NOS[m]) && NOS[m].nome === NOS[n].nome) === i), forma: null, fluxo: null, ataque,
@@ -43,7 +46,9 @@ export function criarCombate({ jogador, inimigo, id = randomUUID() }) {
     criarParticipante({ ...jogador, lado: 'jogador', pos: GRID.inicioJogador }),
     criarParticipante({ ...inimigo, lado: 'inimigo', pos: GRID.inicioInimigo }),
   ];
-  const ordem = [...participantes].sort((a, b) => b.velocidade - a.velocidade).map((p) => p.id);
+  // Quem age primeiro: Velocidade + o bônus de Iniciativa (ex.: Peso do Casco). Empate mantém a ordem de entrada.
+  const iniciativa = (p) => p.velocidade + (bonusDe(p).iniciativa ?? 0);
+  const ordem = [...participantes].sort((a, b) => iniciativa(b) - iniciativa(a)).map((p) => p.id);
   const estado = { v: SESSION_VERSION, id, grid: structuredClone(GRID), participantes, ordem, turno: 0, rodada: 1, seq: 0, fim: null, log: ['⚔️ A luta começou!'] };
   rodarNpcs(estado);
   return estado;
@@ -65,20 +70,58 @@ function golpeEvitado(e, alvo, rotulo, rng) {
   return false;
 }
 
+/** Alcance real de uma técnica: o do nó + o bônus de talento (só técnicas à distância; o corpo a corpo não ganha). */
+export const alcanceDe = (ator, n) => (n.alcance > 1 ? n.alcance + (bonusDe(ator).alcanceBonus ?? 0) : n.alcance);
+/** Raio real de uma técnica em área (1 casa em volta do alvo, mais o bônus de talento). */
+export const raioDe = (ator, n) => (n.area ? 1 + (bonusDe(ator).areaBonus ?? 0) : 0);
+
 /** A reação (Zanzoken) que o alvo pode escolher agora: fora de recarga e com Ki. */
 export const reacaoDisponivel = (p) => p.reacoes?.find((r) => !(p.recargas[r] > 0) && p.ki >= custoDe(p, NOS[r])) ?? null;
 
 /** Funil ÚNICO de dano. Devolve false se o alvo evitou o golpe. `fisico` soma o bônus de golpes físicos. */
-function causarDano(e, atacante, alvo, bruto, rotulo, rng, fisico = false) {
+export function causarDano(e, atacante, alvo, bruto, rotulo, rng, fisico = false) {
   if (golpeEvitado(e, alvo, rotulo, rng)) return false;
   const b = bonusDe(atacante);
   const desespero = atacante.hp * 2 <= atacante.hpMax ? b.desesperoPct ?? 0 : 0; // Saiyajin Classe Baixa: ferido, bate mais forte
-  const aumento = (b.danoPct ?? 0) + (fisico ? b.fisicoPct ?? 0 : 0) + desespero + (atacante.fluxo ? METEORO.danoPct : 0);
-  const valor = Math.max(1, Math.round(bruto * (1 + aumento / 100) * (1 - (bonusDe(alvo).reducaoPct ?? 0) / 100)));
+  const abertura = !atacante.golpeou ? b.abrirLutaPct ?? 0 : 0; // o primeiro golpe da luta
+  atacante.golpeou = true;
+  const aumento = (b.danoPct ?? 0) + (fisico ? b.fisicoPct ?? 0 : 0) + desespero + abertura + (atacante.fluxo ? METEORO.danoPct : 0);
+  const reducao = bonusDe(alvo).reducaoPct ?? 0;
+  const reducaoEfetiva = reducao > 0 ? reducao * (1 - (b.penetracaoPct ?? 0) / 100) : reducao; // penetração só corta defesa de verdade
+  const bloqueio = alvo.bloqueando ? Math.min(100, BLOQUEIO.reducaoPct + (bonusDe(alvo).defesaBloqueioPct ?? 0)) : 0; // quem bloqueia corta TODO dano, inclusive o da Colisão
+  let valor = Math.max(1, Math.round(bruto * (1 + aumento / 100) * (1 - reducaoEfetiva / 100) * (1 - bloqueio / 100)));
+  if (bloqueio) registrar(e, `   🛡️ **${alvo.nome}** bloqueia (−${bloqueio}%).`);
+  if (alvo.hp - valor <= 0 && (bonusDe(alvo).ultimoFolego ?? 0) > 0 && !alvo.folegoUsado) { // Último Fôlego: aguenta um golpe fatal, uma vez por luta
+    alvo.folegoUsado = true;
+    valor = Math.max(0, alvo.hp - 1);
+    registrar(e, `   🔥 **${alvo.nome}** aguenta o golpe com 1 de vida!`);
+  }
   alvo.hp = Math.max(0, alvo.hp - valor);
   registrar(e, `   ${rotulo}: **${valor}** em **${alvo.nome}** (${alvo.hp}/${alvo.hpMax})`);
   if (alvo.hp <= 0) registrar(e, `☠️ **${alvo.nome}** caiu.`);
   return true;
+}
+
+/** Chance real (em %) de um efeito pegar: a do golpe, cortada pela resistência a efeitos do alvo. */
+export const chanceDeEfeito = (pct, alvo) => Math.max(0, pct * (1 - (bonusDe(alvo).resistenciaPct ?? 0) / 100));
+
+/** Atordoamento: o alvo perde a ação comum no próximo turno. Não acumula e quem acabou de ser atordoado fica firme por uma rodada. */
+function tentarAtordoar(e, alvo, pct, rng) {
+  if (!pct || alvo.hp <= 0 || alvo.atordoado || alvo.firme) return;
+  if (rng() * 100 < chanceDeEfeito(pct, alvo)) {
+    alvo.atordoado = true;
+    registrar(e, `   💫 **${alvo.nome}** fica atordoado!`);
+  } else if ((bonusDe(alvo).resistenciaPct ?? 0) > 0) {
+    registrar(e, `   🧿 **${alvo.nome}** resiste ao atordoamento.`);
+  }
+}
+
+/** Chance (em %) de fugir agora: base + bônus + Velocidade contra o inimigo mais próximo + distância. */
+export function chanceDeFuga(e, ator) {
+  const inimigo = alvoDe(e, ator);
+  const dif = inimigo ? (ator.velocidade ?? 0) - (inimigo.velocidade ?? 0) : 0;
+  const longe = !inimigo || distancia(ator.pos, inimigo.pos) > FUGA.longe ? FUGA.distante : 0;
+  return Math.round(Math.min(FUGA.max, Math.max(FUGA.min, FUGA.base + (bonusDe(ator).fugaPct ?? 0) + dif * FUGA.porVelocidade + longe)));
 }
 
 /** Chance (em %) de Golpe Meteoro: só lutadores (lado do jogador). */
@@ -104,28 +147,36 @@ function ataqueBasico(e, ator, rng) {
   const alvo = alvoDe(e, ator);
   if (!alvo || distancia(ator.pos, alvo.pos) > ATAQUE_BASICO.alcance) throw new ErroDeCombate('Nenhum inimigo ao alcance do corpo a corpo.');
   exigirComum(ator);
-  const custo = ator.ataque ? 0 : ATAQUE_BASICO.custoStamina;
-  if (ator.stamina < custo) throw new ErroDeCombate(`Stamina insuficiente: o golpe custa ${custo}.`);
-  ator.stamina -= custo;
+  const custo = ator.ataque ? 0 : Math.round(ATAQUE_BASICO.custoFolego * (1 - (bonusDe(ator).descontoFolegoPct ?? 0) / 100));
+  if (ator.folego < custo) throw new ErroDeCombate(`Fôlego insuficiente: o golpe custa ${custo}.`);
+  ator.folego -= custo;
   ator.usouComum = true;
   const base = ator.ataque?.dano ?? ATAQUE_BASICO.dano;
   const nome = ator.ataque?.nome ?? 'Golpe';
   registrar(e, `${ator.emoji} **${ator.nome}** ataca **${alvo.nome}**.`);
+  let acertou;
   if (ator.lado === 'jogador' && ator.movidas >= INVESTIDA.minCasas && !(ator.recargas.investida > 0)) {
     registrar(e, '💨 **INVESTIDA!**');
     ator.recargas.investida = INVESTIDA.recarga;
     ator.ki = Math.min(ator.kiMax, ator.ki + Math.round((ator.kiMax * INVESTIDA.kiPct) / 100));
-    causarDano(e, ator, alvo, base * INVESTIDA.mult, 'Investida', rng, true);
+    acertou = causarDano(e, ator, alvo, base * INVESTIDA.mult, 'Investida', rng, true);
   } else if (rng() * 100 < chanceMeteoro(ator)) {
     registrar(e, '☄️ **GOLPE METEORO!**');
-    causarDano(e, ator, alvo, base * METEORO.mult, 'Meteoro', rng, true);
+    acertou = causarDano(e, ator, alvo, base * METEORO.mult, 'Meteoro', rng, true);
     ator.fluxo = { turnos: METEORO.turnos, acertos: ator.fluxo ? ator.fluxo.acertos + 1 : 0 };
   } else {
-    causarDano(e, ator, alvo, base, nome, rng, true);
+    acertou = causarDano(e, ator, alvo, base, nome, rng, true);
   }
+  if (acertou) tentarAtordoar(e, alvo, ator.ataque?.atordoaPct, rng);
 }
 
-export const custoDe = (ator, n) => Math.round(n.custo * (1 - (bonusDe(ator).descontoPct ?? 0) / 100));
+/** Do que a habilidade gasta: golpe físico gasta Fôlego; o resto (técnicas de Ki, reações, transformações...) gasta Ki. */
+export const recursoDe = (n) => (n.tipo === 'tecnica' && n.fisico ? 'folego' : 'ki');
+/** Custo na barra certa, com o desconto certo (descontoFolegoPct para o Fôlego, descontoPct para o Ki). */
+export const custoDe = (ator, n) => {
+  const desconto = recursoDe(n) === 'folego' ? bonusDe(ator).descontoFolegoPct : bonusDe(ator).descontoPct;
+  return Math.round(n.custo * (1 - (desconto ?? 0) / 100));
+};
 
 /** Aliado que recebe o Ki: o escolhido (`alvoId`) ou o primeiro aliado vivo. */
 export const aliadoDe = (e, ator, alvoId = null) => e.participantes
@@ -138,9 +189,10 @@ function usarHabilidade(e, ator, id, rng, alvoId = null) {
   if (!livre) exigirComum(ator);
   if ((ator.recargas[id] ?? 0) > 0) throw new ErroDeCombate(n.recarga >= 99 ? `${n.nome} já foi usada nesta luta.` : `${n.nome} está em recarga.`);
   const custo = custoDe(ator, n);
-  if (ator.ki < custo) throw new ErroDeCombate(`Ki insuficiente: ${n.nome} custa ${custo} (você tem ${ator.ki}).`);
+  const recurso = recursoDe(n);
+  if (ator[recurso] < custo) throw new ErroDeCombate(recurso === 'folego' ? `Fôlego insuficiente: ${n.nome} custa ${custo} (você tem ${ator.folego}).` : `Ki insuficiente: ${n.nome} custa ${custo} (você tem ${ator.ki}).`);
   const alvo = alvoDe(e, ator);
-  if (n.tipo === 'tecnica' && (!alvo || distancia(ator.pos, alvo.pos) > n.alcance)) throw new ErroDeCombate(`Alvo fora de alcance (máx. ${n.alcance}).`);
+  if (n.tipo === 'tecnica' && (!alvo || distancia(ator.pos, alvo.pos) > alcanceDe(ator, n))) throw new ErroDeCombate(`Alvo fora de alcance (máx. ${alcanceDe(ator, n)}).`);
   // Transformações em sequência (Freeza): uma `evolucao` maior pode substituir a atual; as demais não acumulam.
   if (n.tipo === 'forma' && ator.forma && !(n.evolucao && ator.forma.evolucao && n.evolucao > ator.forma.evolucao)) throw new ErroDeCombate('Você já está transformado.');
   if (n.tipo === 'cura' && ator.hp >= ator.hpMax) throw new ErroDeCombate('Sua vida já está cheia.');
@@ -156,7 +208,7 @@ function usarHabilidade(e, ator, id, rng, alvoId = null) {
     ? e.participantes.filter((p) => p.lado !== ator.lado && p.hp > 0).sort((a, b) => distancia(ator.pos, a.pos) - distancia(ator.pos, b.pos)).slice(0, n.alvos) : [];
   if (n.tipo === 'sentir' && !sentidos.length) throw new ErroDeCombate('Não há nenhum Ki para sentir.');
   // ---- daqui para baixo cobra ----
-  ator.ki -= custo;
+  ator[recurso] -= custo;
   if (!livre) ator.usouComum = true;
   ator.recargas[id] = n.recarga;
   if (n.tipo === 'carregar') {
@@ -198,12 +250,20 @@ function usarHabilidade(e, ator, id, rng, alvoId = null) {
     return;
   }
   registrar(e, `${n.emoji} **${ator.nome}** usa **${n.nome}**.`);
-  const alvos = n.area ? e.participantes.filter((p) => p.lado !== ator.lado && p.hp > 0 && distancia(p.pos, alvo.pos) <= 1) : [alvo];
+  const alvos = n.area ? e.participantes.filter((p) => p.lado !== ator.lado && p.hp > 0 && distancia(p.pos, alvo.pos) <= raioDe(ator, n)) : [alvo];
+  const b = bonusDe(ator);
   for (const p of alvos) {
     const acertou = causarDano(e, ator, p, n.dano, n.nome, rng, !!n.fisico);
     if (!acertou || p.hp <= 0) continue;
-    if (n.empurra) empurrar(e, p, ator, n.empurra);
-    if (n.puxa) puxar(e, p, ator, n.puxa);
+    tentarAtordoar(e, p, n.atordoaPct, rng);
+    if (n.empurra) {
+      const { bateu } = empurrar(e, p, ator, n.empurra + (b.empurraoBonus ?? 0));
+      if (bateu && (b.colisaoPct ?? 0) > 0 && p.hp > 0) { // bateu em obstáculo, borda ou criatura: leva parte do golpe de novo (não dá para esquivar)
+        registrar(e, `   💥 **${p.nome}** bate com força!`);
+        causarDano(e, ator, p, Math.round((n.dano * b.colisaoPct) / 100), 'Colisão', () => 0.999, !!n.fisico);
+      }
+    }
+    if (n.puxa) puxar(e, p, ator, n.puxa + (b.empurraoBonus ?? 0));
   }
 }
 
@@ -214,6 +274,29 @@ function recuperar(e, ator, campo, valor, nome) {
   const antes = ator[campo];
   ator[campo] = Math.min(ator[`${campo}Max`], antes + valor);
   registrar(e, `🔋 **${ator.nome}** recupera ${ator[campo] - antes} de ${nome}.`);
+}
+
+/** Bloquear: gasta a ação comum e Fôlego; até o início do seu próximo turno todo dano que você recebe é cortado (ver BLOQUEIO). */
+function bloquear(e, ator) {
+  exigirComum(ator);
+  const custo = Math.round(BLOQUEIO.custoFolego * (1 - (bonusDe(ator).descontoFolegoPct ?? 0) / 100));
+  if (ator.folego < custo) throw new ErroDeCombate(`Fôlego insuficiente: bloquear custa ${custo}.`);
+  ator.folego -= custo;
+  ator.usouComum = true;
+  ator.bloqueando = true;
+  registrar(e, `🛡️ **${ator.nome}** se prepara para bloquear.`);
+}
+
+/** Fugir: ação comum com chance (ver FUGA). Deu certo: a luta acaba sem vencedor e sem XP. Falhou: a ação comum se foi. */
+function fugir(e, ator, rng) {
+  exigirComum(ator);
+  ator.usouComum = true;
+  if (rng() * 100 < chanceDeFuga(e, ator)) {
+    registrar(e, `🏳️ **${ator.nome}** consegue fugir!`);
+    e.fim = { vencedor: null, fugiu: true };
+  } else {
+    registrar(e, `🏳️ **${ator.nome}** tenta fugir, mas não consegue!`);
+  }
 }
 
 const verificarFim = (e) => {
@@ -235,13 +318,21 @@ function proximoTurno(e, rng = Math.random) {
     if (p.sentindo && (p.sentindo.turnos -= 1) <= 0) p.sentindo = null;
     if (p.elevado && (p.elevado.turnos -= 1) <= 0) p.elevado = null;
     const b = bonusDe(p);
-    const ki = (b.kiPorTurno ?? 0) + (p.fluxo ? Math.round((p.kiMax * METEORO.kiPct) / 100) : 0);
+    const ki = Math.floor(b.kiPorTurno ?? 0) + (p.fluxo ? Math.round((p.kiMax * METEORO.kiPct) / 100) : 0);
     p.ki = Math.min(p.kiMax, p.ki + ki);
-    p.hp = Math.min(p.hpMax, p.hp + (b.hpPorTurno ?? 0));
+    p.folego = Math.min(p.folegoMax, p.folego + FOLEGO_POR_TURNO + Math.floor(b.folegoPorTurno ?? 0));
+    p.hp = Math.min(p.hpMax, p.hp + Math.floor(b.hpPorTurno ?? 0));
     p.movMax = movimentoDe(p);
     p.mov = p.movMax;
     p.movidas = 0;
     p.usouComum = false;
+    p.bloqueando = false; // o bloqueio dura até o início do seu próximo turno
+    if (p.atordoado) { // perde a ação comum e fica firme (não pode ser atordoado de novo) até o turno seguinte
+      p.atordoado = false;
+      p.firme = true;
+      p.usouComum = true;
+      registrar(e, `💫 **${p.nome}** está atordoado e perde a ação comum!`);
+    } else p.firme = false;
     // Ozaru: a cada turno há risco de perder o controle (fica sem a ação comum); `controleOzaru` das variantes Saiyajin reduz o risco
     const risco = Math.max(0, (p.forma?.descontrole ?? 0) - (b.controleOzaru ?? 0));
     if (risco > 0 && rng() * 100 < risco) {
@@ -264,7 +355,7 @@ function turnoDoNpc(e, rng = Math.random) {
     if (!ir) break;
     passo(e, ator, ir[0], ir[1]);
   }
-  if (distancia(ator.pos, alvo.pos) <= 1) {
+  if (distancia(ator.pos, alvo.pos) <= 1 && !ator.usouComum) { // atordoado: anda, mas não ataca
     const reacao = reacaoDisponivel(alvo);
     if (reacao) { // o golpe fica suspenso até o jogador escolher (ver `aplicar`, ação 'reagir')
       e.pendente = { atacante: ator.id, alvo: alvo.id, reacao };
@@ -315,7 +406,9 @@ export function aplicar(estado, acao, rng = Math.random) {
     case 'atacar': ataqueBasico(e, ator, rng); break;
     case 'habilidade': usarHabilidade(e, ator, acao.id, rng, acao.alvo); break;
     case 'recuperar': recuperar(e, ator, 'ki', RECUPERAR_KI, 'Ki'); break;
-    case 'recuperar_stamina': recuperar(e, ator, 'stamina', RECUPERAR_STAMINA, 'Stamina'); break;
+    case 'recuperar_folego': recuperar(e, ator, 'folego', RECUPERAR_FOLEGO, 'Fôlego'); break;
+    case 'bloquear': bloquear(e, ator); break;
+    case 'fugir': fugir(e, ator, rng); break;
     case 'passar': break;
     default: throw new ErroDeCombate('Ação desconhecida.');
   }

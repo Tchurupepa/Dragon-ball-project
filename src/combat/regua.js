@@ -1,12 +1,12 @@
 // A régua: calcula custo e rank a partir do efeito, e audita árvores. Pura.
-import { POOL_KI, REGUA } from './balance.js';
+import { ATORDOAMENTO, POOL_KI, REGUA } from './balance.js';
 
-export function custoSugerido({ dano = 0, empurra = 0, puxa = 0, area = false, unico = false }) {
+export function custoSugerido({ dano = 0, empurra = 0, puxa = 0, area = false, unico = false, atordoaPct = 0 }) {
   const C = REGUA.custo;
   let de = 0;
   let sub = 0;
   for (const [ate, taxa] of C.faixas) { const n = Math.min(dano, ate) - de; if (n > 0) sub += n * taxa; de = ate; }
-  sub += (empurra + puxa) * C.porCasa;
+  sub += (empurra + puxa) * C.porCasa + atordoaPct * REGUA.porAtordoa;
   if (area) sub *= C.area;
   if (unico) sub *= 1 - C.descontoUnico;
   return Math.round(sub + C.base);
@@ -31,6 +31,7 @@ export function auditarArvore(arvore) {
       const pico = (n.dano / vidaDeReferencia(n.nivel)) * 100;
       const max = REGUA.picoPorRecarga.find(([ate]) => (n.unico ? Infinity : n.recarga) <= ate)[1];
       if (pico > max) a(`pico ${pico.toFixed(0)}% passa de ${max}%`);
+      if ((n.atordoaPct ?? 0) > ATORDOAMENTO.chanceMax) a(`atordoa ${n.atordoaPct}%; máximo ${ATORDOAMENTO.chanceMax}%`);
       if (n.dano > REGUA.apice) a(`dano ${n.dano} passa do ápice ${REGUA.apice}`);
       const pct = (n.custo / POOL_KI) * 100;
       if (pct > (n.unico ? REGUA.custoPctPool.maxUnico : REGUA.custoPctPool.max)) a(`custo ${pct}% do pool`);

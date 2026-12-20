@@ -64,7 +64,15 @@ export function agir(db, canal, dono, acao, seq) {
   return { estado, desatualizado: false, recompensa: estado.fim ? finalizar(db, canal, estado) : null };
 }
 
-export function fugir(db, canal, dono) {
+/** Tenta fugir (ação do motor, com chance e custo da ação comum). Se der certo, `estado.fim.fugiu` é true e a luta já foi apagada. */
+export function fugir(db, canal, dono, seq = null) {
+  const row = getCombate(db, canal);
+  if (!row || row.owner_id !== dono) throw new ErroDeCombate('Não há luta sua neste canal.');
+  return agir(db, canal, dono, { tipo: 'fugir' }, seq ?? row.estado.seq);
+}
+
+/** Desiste da luta sem chance de falhar (sem XP). Para quando o jogador some ou a staff encerra. */
+export function abandonar(db, canal, dono) {
   const row = getCombate(db, canal);
   if (!row || row.owner_id !== dono) throw new ErroDeCombate('Não há luta sua neste canal.');
   db.prepare('DELETE FROM combats WHERE channel_id = ?').run(canal);

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { TALENTOS } from '../src/rpg/dados.js';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { migrate } from '../src/db/migrations.js';
@@ -59,8 +60,36 @@ test('HTTP: link do /site → cookie → compra → saldo', async () => {
     assert.ok(cookie.startsWith(`${COOKIE}=`));
     const e = await (await fetch(`${base}/api/state`, { headers: { Cookie: cookie } })).json();
     assert.equal(e.char.pontos, 4);
+    assert.deepEqual([...new Set(e.trees.map((t) => t.grupo))].sort(), ['geral', 'mestre', 'raca']);
+    assert.equal(e.char.atributos.length, 5);
+    assert.ok(e.char.talento.nome && e.char.grau && e.char.vidaMax >= 1 && e.char.kiMax >= 100 && e.char.folegoMax >= 100 && e.char.xpProximo > e.char.xp);
+    // status com a conta aberta, e o efeito de cada ponto de atributo
+    assert.ok(e.char.atributos.every((a) => a.id && a.sigla.length === 3 && a.resumo && a.porPonto.length > 0 && a.aptidoes.length > 0));
+    const linhas = [...e.char.atributos.flatMap((a) => a.aptidoes), ...e.char.outros.flatMap((g) => g.linhas)];
+    assert.ok(linhas.every((l) => l.nome && typeof l.valor === 'string' && Array.isArray(l.fontes)));
+    assert.equal(new Set(linhas.map((l) => l.nome)).size, linhas.length, 'cada status aparece uma vez só');
+    assert.ok(e.char.atributos.flatMap((a) => a.aptidoes).every((a) => a.sigla.length === 3 && a.ajuda));
+    assert.ok(e.trees.filter((t) => t.variante).every((t) => t.raridade && t.resumo), 'toda variante traz raridade e resumo');
     const c = await (await post(base, '/api/buy', { arvore: 'tartaruga', no: 'ensinamentos_da_tartaruga' }, { Cookie: cookie })).json();
     assert.equal(c.state.char.pontos, 3);
+    // guia de traços: todas as raridades, com chance (a Secreta sem chance) e ao menos um traço cada
+    assert.deepEqual(e.guiaTracos.raridades.map((r) => r.nome), ['Comum', 'Rara', 'Épica', 'Lendária', 'Mítica', 'Secreta']);
+    assert.equal(e.guiaTracos.raridades[0].chance, '47,4%');
+    assert.equal(e.guiaTracos.raridades.at(-1).chance, '0,1%');
+    assert.ok(e.guiaTracos.raridades.at(-1).tracos.every((x) => x.efeito === '???'), 'o efeito dos Secretos não sai do servidor');
+    for (const x of Object.values(TALENTOS).filter((x) => x.raridade === 'secreta')) assert.ok(!JSON.stringify(e.guiaTracos).includes(x.resumo), `${x.nome}: o efeito vazou`);
+    assert.ok(e.guiaTracos.raridades.every((r) => r.tracos.length && r.tracos.every((x) => x.nome && x.efeito)));
+    // aparência: exige sessão, grava o tema e recusa o desconhecido
+    assert.equal((await post(base, '/api/theme', { tema: 'namek' })).status, 401);
+    assert.equal((await post(base, '/api/theme', { tema: 'nao_existe' }, { Cookie: cookie })).status, 400);
+    assert.equal((await (await post(base, '/api/theme', { tema: 'namek' }, { Cookie: cookie })).json()).state.char.tema, 'namek');
+    // simulador: exige sessão, calcula sem gastar nada e recusa nó inexistente
+    assert.equal((await post(base, '/api/simulate', {})).status, 401);
+    const s = await (await post(base, '/api/simulate', { nos: ['ensinamentos_da_tartaruga'], alvo: { hp: 300 } }, { Cookie: cookie })).json();
+    assert.equal(s.ok, true);
+    assert.ok(s.golpes.length >= 1 && s.pontos >= 1);
+    assert.equal((await post(base, '/api/simulate', { nos: ['nao_existe'] }, { Cookie: cookie })).status, 400);
+    assert.equal((await (await fetch(`${base}/api/state`, { headers: { Cookie: cookie } })).json()).char.pontos, 3, 'simular não gasta ponto');
   } finally { await fechar(); }
 });
 

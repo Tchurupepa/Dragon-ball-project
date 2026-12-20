@@ -1,6 +1,8 @@
 // Progressão: curva de XP, nível, pontos, vida e graus. Regra pura.
 import { NIVEL_MAX, PONTOS_POR_NIVEL, VIDA_BASE, VIDA_POR_NIVEL, VIDA_POR_VITALIDADE } from './balance.js';
 import { GRAUS } from './dados.js';
+import { POOL_FOLEGO, POOL_KI } from '../combat/balance.js';
+import { bonusDeAtributos } from '../combat/atributos.js';
 
 export const xpParaSubir = (n) => (n >= 20 ? 200 + 100 * n : 200 + 70 * n);
 
@@ -20,5 +22,6 @@ export function promover(grauAtual, nivel) {
 /** Vida máxima pelo nível e pela Vitalidade (o combate aplica por cima os bônus de % das passivas). */
 export const derivados = ({ nivel, atributos = {} }) => ({
   vidaMax: VIDA_BASE + (nivel - 1) * VIDA_POR_NIVEL + (atributos.vitalidade ?? 0) * VIDA_POR_VITALIDADE,
-  kiMax: 100,
+  kiMax: POOL_KI + Math.floor(bonusDeAtributos(atributos).kiMax ?? 0),
+  folegoMax: POOL_FOLEGO + Math.floor(bonusDeAtributos(atributos).folegoMax ?? 0),
 });

@@ -74,6 +74,46 @@ export const MIGRATIONS = [
       }
     },
   },
+  {
+    version: 6,
+    name: 'Inventário: itens do jogador (item e quantidade)',
+    up(db) {
+      db.exec(`CREATE TABLE inventario (
+        discord_id TEXT NOT NULL, item TEXT NOT NULL, quantidade INTEGER NOT NULL CHECK (quantidade > 0), at INTEGER NOT NULL,
+        PRIMARY KEY (discord_id, item)
+      )`);
+    },
+  },
+  {
+    version: 7,
+    name: 'Aparência do site: tema escolhido pelo jogador (vazio = tema padrão)',
+    up(db) {
+      db.exec('ALTER TABLE characters ADD COLUMN tema TEXT');
+    },
+  },
+  {
+    version: 8,
+    name: 'Foto do Discord no topo do site: hash do avatar guardado na ficha (vazio = foto padrão)',
+    up(db) {
+      db.exec('ALTER TABLE characters ADD COLUMN avatar TEXT');
+    },
+  },
+  {
+    version: 9,
+    name: 'Origem removida do RP: a origem antiga vai para legacy_origem e as colunas saem da ficha e do rascunho',
+    up(db) {
+      // nunca apagar dado: guarda o que cada ficha tinha antes de tirar as colunas (os atributos já gravados ficam como estão)
+      db.exec('CREATE TABLE legacy_origem AS SELECT discord_id, origem FROM characters');
+      db.exec('ALTER TABLE characters DROP COLUMN origem; ALTER TABLE sheet_sessions DROP COLUMN origem; ALTER TABLE sheet_sessions DROP COLUMN giros_origem;');
+    },
+  },
+  {
+    version: 10,
+    name: 'Ficha: sorteio próprio da variante (giros de variante no rascunho)',
+    up(db) {
+      db.exec('ALTER TABLE sheet_sessions ADD COLUMN giros_variante INTEGER NOT NULL DEFAULT 3');
+    },
+  },
 ];
 
 export function migrate(db, migrations = MIGRATIONS) {

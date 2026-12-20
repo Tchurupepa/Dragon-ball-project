@@ -2,7 +2,7 @@
 // customId: ficha:<ação>:<idDoDono>[:<dado>]. O prefixo é o nome do comando: é assim que o roteador acha este arquivo.
 import { SlashCommandBuilder } from 'discord.js';
 import {
-  ErroDeFicha, cancelarRascunho, confirmarFicha, getFicha, getRascunho, girar, iniciarRascunho,
+  ErroDeFicha, cancelarRascunho, confirmarFicha, getFicha, getRascunho, girar, iniciarRascunho, pityDaConta,
 } from '../rpg/ficha-service.js';
 import { modalCriar, telaFicha, telaIntro, telaRascunho } from '../rpg/ficha-ui.js';
 import { COR } from '../ui/cores.js';
@@ -18,7 +18,7 @@ export async function execute(i) {
   const ficha = getFicha(db, id);
   if (ficha) return i.reply(telaFicha(ficha, { ephemeral: true }));
   const rascunho = getRascunho(db, id);
-  if (rascunho) return i.reply(telaRascunho(rascunho));
+  if (rascunho) return i.reply(telaRascunho(rascunho, { pity: pityDaConta(db, i.user.id) }));
   return i.reply(telaIntro(id));
 }
 
@@ -29,7 +29,7 @@ export async function button(i) {
   const db = i.client.db;
   try {
     if (acao === 'criar') return await i.showModal(modalCriar(dono));
-    if (acao === 'girar') return await i.update(asEdit(telaRascunho(girar(db, dono, dado))));
+    if (acao === 'girar') return await i.update(asEdit(telaRascunho(girar(db, dono, dado), { pity: pityDaConta(db, dono) })));
     if (acao === 'cancelar') {
       cancelarRascunho(db, dono);
       return await i.update(asEdit(notice(COR.neutro, '✖️ Rascunho cancelado', 'Use /ficha para começar de novo. O pity da sua conta foi mantido.')));
@@ -54,7 +54,7 @@ export async function modal(i) {
       idade: i.fields.getTextInputValue('idade'),
       historia: i.fields.getTextInputValue('historia'),
     });
-    return await i.reply(telaRascunho(r));
+    return await i.reply(telaRascunho(r, { pity: pityDaConta(i.client.db, i.user.id) }));
   } catch (e) {
     if (!(e instanceof ErroDeFicha)) console.error(e);
     return i.reply(erro(e));

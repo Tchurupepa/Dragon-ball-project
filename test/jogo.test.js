@@ -5,7 +5,7 @@ import { ARVORES, NOS, REGISTRO, ehAtiva } from '../src/combat/arvores.js';
 import * as B from '../src/combat/balance.js';
 import { agir, getCombate, iniciarTreino } from '../src/combat/combate-service.js';
 import { telaCombate, telaFim } from '../src/combat/combate-ui.js';
-import { ErroDeCombate, aplicar, bonusDe, chanceMeteoro, criarCombate, porId } from '../src/combat/motor.js';
+import { ErroDeCombate, aplicar as aplicarComSorte, bonusDe, chanceMeteoro, criarCombate, porId, recursoDe } from '../src/combat/motor.js';
 import { auditarArvore, custoSugerido } from '../src/combat/regua.js';
 import { migrate } from '../src/db/migrations.js';
 import { PONTOS_INICIAIS } from '../src/rpg/balance.js';
@@ -24,6 +24,8 @@ const ID = '123456789012345678';
 const DADOS = { nome: 'Kairo', idade: 18, historia: 'Um lutador vindo das montanhas do leste.' };
 const zero = () => 0;
 const nunca = () => 0.99;
+/** Sem sorte por padrão: o Soldado atordoa em 20% dos golpes, e um teste que não fala disso não pode depender do acaso. */
+const aplicar = (estado, acao, rng = nunca) => aplicarComSorte(estado, acao, rng);
 const banco = () => { const db = new DatabaseSync(':memory:'); migrate(db); return db; };
 function ficha(db, { raca = 'humano', variante = undefined, nivel = 1, pontos = 4 } = {}) {
   iniciarRascunho(db, ID, DADOS, zero);
@@ -63,7 +65,6 @@ test('ficha: sorteia, gira, confirma com 4 pontos; cancelar e recriar funciona; 
   assert.ok(medir(telaRascunho(r)).cabe);
   assert.equal(girar(db, ID, 'raca', zero).giros_raca, r.giros_raca - 1);
   assert.equal(girar(db, ID, 'talento', zero).giros_talento, r.giros_talento - 1);
-  assert.equal(girar(db, ID, 'origem', zero).giros_origem, r.giros_origem - 1);
   assert.ok(cancelarRascunho(db, ID));
   iniciarRascunho(db, ID, DADOS, zero);
   const f = confirmarFicha(db, ID);
@@ -99,7 +100,7 @@ test('tetos: raça + variante + talento + a MAIOR árvore aberta + o buff de Sen
   const fixosDe = (nos) => nos.filter((n) => n.tipo !== 'forma' && n.tipo !== 'sentir');
   const maior = (lista, k) => Math.max(0, ...lista.map((n) => n.bonus?.[k] ?? 0));
   const CHAVES = ['danoPct', 'vidaPct', 'descontoPct', 'reducaoPct', 'meteoroPp', 'kiPorTurno', 'hpPorTurno', 'fisicoPct', 'esquivaPct',
-    'desesperoPct', 'controleOzaru', 'zenkaiPct', 'treinoPct', 'dinheiroPct', 'tempoCriacaoPct', 'materiaisPct'];
+    'desesperoPct', 'descontoFolegoPct', 'folegoPorTurno', 'alcanceBonus', 'areaBonus', 'empurraoBonus', 'colisaoPct', 'penetracaoPct', 'abrirLutaPct', 'ultimoFolego', 'controleOzaru', 'defesaBloqueioPct', 'resistenciaPct', 'fugaPct', 'zenkaiPct', 'treinoPct', 'dinheiroPct', 'tempoCriacaoPct', 'materiaisPct'];
   for (const raca of Object.keys(RACAS)) {
     for (const variante of Object.keys(VARIANTES[raca] ?? { _: 1 })) {
       for (const t of Object.values(TALENTOS)) {
@@ -124,7 +125,7 @@ test('toda técnica e transformação de toda árvore executa no combate', () =>
       if (n.tipo === 'carregar') porId(e, 'j').ki = 30;
       const r = aplicar(e, { tipo: 'habilidade', id: n.id }, nunca);
       if (n.tipo === 'carregar') { assert.equal(porId(r, 'j').ki, 30 + n.ki, n.id); continue; }
-      assert.ok(porId(r, 'j').ki < 100, n.id);
+      assert.ok(porId(r, 'j')[recursoDe(n)] < 100, `${n.id} gasta ${recursoDe(n)}`);
       if (n.tipo === 'tecnica') assert.ok(rival(r).hp < rival(e).hp, `${n.id} causa dano`);
       else if (n.tipo === 'cura') assert.ok(porId(r, 'j').hp > 50, `${n.id} cura`);
       else if (n.tipo === 'sentir') assert.equal(porId(r, 'j').sentindo.id, n.id);
@@ -135,14 +136,14 @@ test('toda técnica e transformação de toda árvore executa no combate', () =>
 });
 
 test('passivas aplicam vida, desconto e movimento; uso único não recarrega; recusa não cobra', () => {
-  const e = poe(luta(['treino_duro', 'mente_focada', 'tapete_voador', 'onda_suprema']), { x: 1, y: 3 }, { x: 4, y: 3 });
+  const e = poe(luta(['treino_duro', 'mente_focada', 'tapete_voador', 'bola_da_morte']), { x: 1, y: 3 }, { x: 4, y: 3 });
   const j = porId(e, 'j');
   assert.equal(j.hpMax, 110);
   assert.equal(j.movMax, 4);
-  let r = aplicar(e, { tipo: 'habilidade', id: 'onda_suprema' });
-  assert.equal(porId(r, 'j').ki, 100 - Math.round(NOS.onda_suprema.custo * 0.95));
+  let r = aplicar(e, { tipo: 'habilidade', id: 'bola_da_morte' });
+  assert.equal(porId(r, 'j').ki, 100 - Math.round(NOS.bola_da_morte.custo * 0.95));
   r = aplicar(aplicar(r, { tipo: 'passar' }), { tipo: 'passar' });
-  assert.throws(() => aplicar(r, { tipo: 'habilidade', id: 'onda_suprema' }), /já foi usada/);
+  assert.throws(() => aplicar(r, { tipo: 'habilidade', id: 'bola_da_morte' }), /já foi usada/);
   const longe = poe(luta(['jan_ken']), { x: 1, y: 3 }, { x: 8, y: 2 });
   assert.throws(() => aplicar(longe, { tipo: 'habilidade', id: 'jan_ken' }), ErroDeCombate);
   assert.equal(porId(longe, 'j').ki, 100);
@@ -218,7 +219,7 @@ test('Mestre Kame: golpes físicos ganham o bônus; Kamehameha não', () => {
   assert.equal(dano(['punhos_da_tartaruga', 'peso_do_casco'], { tipo: 'atacar' }), 12, 'golpe básico é físico: +20%');
   assert.equal(dano(['jan_ken'], { tipo: 'habilidade', id: 'jan_ken' }), 14);
   assert.equal(dano(['jan_ken', 'punhos_da_tartaruga'], { tipo: 'habilidade', id: 'jan_ken' }), 15, '14 +10%');
-  assert.equal(dano(['kamehameha', 'punhos_da_tartaruga'], { tipo: 'habilidade', id: 'kamehameha' }), 22, 'energia não é física');
+  assert.equal(dano(['kamehameha', 'punhos_da_tartaruga'], { tipo: 'habilidade', id: 'kamehameha' }), 36, 'energia não é física');
   const e = poe(luta(['chute_giratorio'], B.INIMIGOS.soldado), colado, { x: 2, y: 3 });
   assert.equal(rival(aplicar(e, { tipo: 'habilidade', id: 'chute_giratorio' }, nunca)).pos.x, 3, 'o chute empurra');
 });
@@ -365,9 +366,9 @@ test('variantes: sorteadas junto com a raça, o giro de raça sorteia de novo, f
   assert.deepEqual([r.raca, r.variante], ['humano', 'artista_marcial']);
   const girou = girar(db, ID, 'raca', ultimo);
   assert.deepEqual([girou.raca, girou.variante], ['arcosiano', 'imperial'], 'a variante vem junto com a raça');
-  assert.equal(girar(db, ID, 'origem', zero).variante, 'imperial', 'girar outro eixo não mexe na variante');
+  assert.equal(girar(db, ID, 'talento', zero).variante, 'imperial', 'girar outro eixo não mexe na variante');
   assert.ok(medir(telaRascunho(girou)).cabe);
-  assert.match(JSON.stringify(telaRascunho(girou)), /Variante \*\*Imperial/);
+  assert.match(JSON.stringify(telaRascunho(girou)), /Imperial\*\* · Lendária/);
   const f = confirmarFicha(db, ID);
   assert.equal(f.variante, 'imperial');
   assert.match(JSON.stringify(telaFicha(f)), /Arcosiano \(Imperial\)/);
@@ -378,7 +379,7 @@ test('variantes: sorteadas junto com a raça, o giro de raça sorteia de novo, f
   migrate(velho, MIGRATIONS.slice(0, 4));
   velho.prepare("INSERT INTO characters (discord_id,name,age,story,origem,raca,talento,talento_raridade,grau,nivel,xp,pontos,atributos,created_at) VALUES (?,?,?,?,?,?,?,?,?,1,0,0,?,0)")
     .run('1', 'Velho', 20, 'uma história qualquer', 'dojo', 'saiyajin', 'determinacao', 'comum', 'recruta', '{}');
-  assert.equal(migrate(velho), 1);
+  assert.equal(migrate(velho), MIGRATIONS.length - 4, 'aplica só as migrações que faltam (v5 em diante)');
   assert.equal(velho.prepare('SELECT variante FROM characters').get().variante, 'baixa');
 });
 

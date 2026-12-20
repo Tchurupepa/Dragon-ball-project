@@ -1,7 +1,7 @@
-// Sorteio de origem, raça e talento. Regra pura; `rng(min, max)` injetável ([min, max), como node:crypto.randomInt).
+// Sorteio de raça (com variante) e talento. Regra pura; `rng(min, max)` injetável ([min, max), como node:crypto.randomInt).
 import { randomInt } from 'node:crypto';
 import { PESO_TALENTO, PITY } from './balance.js';
-import { ORIGENS, RACAS, RARIDADES, TALENTOS, VARIANTES } from './dados.js';
+import { RACAS, RARIDADES, TALENTOS, VARIANTES } from './dados.js';
 
 export function sortearPorPeso(pesos, rng = randomInt) {
   const entradas = Object.entries(pesos).filter(([, p]) => p > 0);
@@ -13,7 +13,6 @@ export function sortearPorPeso(pesos, rng = randomInt) {
   return entradas.at(-1)[0];
 }
 const pesosDe = (t) => Object.fromEntries(Object.entries(t).map(([k, v]) => [k, v.peso]));
-export const sortearOrigem = (rng = randomInt) => sortearPorPeso(pesosDe(ORIGENS), rng);
 export const sortearRaca = (rng = randomInt) => sortearPorPeso(pesosDe(RACAS), rng);
 
 /** Sorteia a variante da raça (null se a raça não tem variantes). */
@@ -22,17 +21,15 @@ export function sortearVariante(raca, rng = randomInt) {
 }
 
 const ordem = (r) => RARIDADES.indexOf(r);
+const FAIXAS = [['secreta', 'semSecreta'], ['mitica', 'semMitica'], ['lendaria', 'semLendaria'], ['epica', 'semEpica']]; // da mais rara para a menos
 /** Piso garantido pelo pity (só sobe a raridade), ou null. */
 export function pisoDoPity(pity = {}) {
-  if ((pity.semLendaria ?? 0) + 1 >= PITY.lendaria) return 'lendaria';
-  if ((pity.semEpica ?? 0) + 1 >= PITY.epica) return 'epica';
+  for (const [raridade, campo] of FAIXAS) if ((pity[campo] ?? 0) + 1 >= PITY[raridade]) return raridade;
   return null;
 }
+/** Cada contador zera quando sai aquela raridade ou uma melhor; senão cresce. */
 export function atualizarPity(pity = {}, raridade) {
-  return {
-    semEpica: ordem(raridade) >= ordem('epica') ? 0 : (pity.semEpica ?? 0) + 1,
-    semLendaria: ordem(raridade) >= ordem('lendaria') ? 0 : (pity.semLendaria ?? 0) + 1,
-  };
+  return Object.fromEntries(FAIXAS.map(([r, campo]) => [campo, ordem(raridade) >= ordem(r) ? 0 : (pity[campo] ?? 0) + 1]));
 }
 export function sortearTalento({ pity = {}, rng = randomInt } = {}) {
   const piso = pisoDoPity(pity);

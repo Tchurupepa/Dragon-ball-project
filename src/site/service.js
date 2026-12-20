@@ -1,10 +1,35 @@
 // Serviço do site: AUTORIDADE das compras, mesmo banco e mesmas regras do bot. Toda escrita é uma transação revalidada.
 import { ARVORES, NOS, REGISTRO, regrasDe } from '../combat/arvores.js';
-import { RACAS, ORIGENS, VARIANTES, varianteDe } from '../rpg/dados.js';
+import { ATRIBUTOS, NOME_RARIDADE, RACAS, RARIDADES, TALENTOS, VARIANTES, nomeDoGrau, varianteDe } from '../rpg/dados.js';
+import { PESO_TALENTO, PITY } from '../rpg/balance.js';
 import { getFicha, transacao } from '../rpg/ficha-service.js';
+import { avatarUrl } from '../rpg/avatar.js';
+import { listar } from '../rpg/inventario.js';
+import { TEMAS, temaDe } from '../rpg/temas.js';
+import { derivados, xpParaSubir } from '../rpg/progressao.js';
 import { arestas, layout } from './arvores.js';
+import { ATRIBUTO_INFO, aptidoesDe, efeitoPorPonto, statusDe } from './status.js';
 
 export class ErroDeSite extends Error {}
+
+/** Guia "Traços": todos os talentos por raridade, com a chance do sorteio (a Secreta fica fora dele). Só leitura dos dados do jogo. */
+const pct = (n) => `${(n / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
+const guiaDeTracos = () => ({
+  pity: PITY,
+  raridades: RARIDADES.map((id) => ({
+    id, nome: NOME_RARIDADE[id], chance: PESO_TALENTO[id] > 0 ? pct(PESO_TALENTO[id]) : null,
+    // o efeito de um traço Secreto nunca sai do servidor: o guia mostra só o nome
+    tracos: Object.values(TALENTOS).filter((t) => t.raridade === id).map((t) => ({ nome: t.nome, efeito: id === 'secreta' ? '???' : t.resumo })),
+  })),
+});
+
+/** Zeni (a moeda): ainda não há economia, então todo mundo mostra 0. Quando existir, é só trocar aqui por uma leitura do banco. */
+const ZENI_POR_ENQUANTO = 0;
+
+
+/** Onde a árvore mora no site: raças (a base e as variantes), mestres, ou geral (o que não é de raça nem de mestre). */
+const GERAIS = new Set(['ki_control']);
+const grupoDe = (a) => (a.raca ? 'raca' : GERAIS.has(a.id) ? 'geral' : 'mestre');
 
 const lerPosse = (db, id) => {
   const linhas = db.prepare('SELECT tree_id, node_id, spent FROM skill_owned WHERE discord_id = ?').all(id);
@@ -36,10 +61,27 @@ export function estado(db, userId) {
   const ficha = getFicha(db, userId);
   if (!ficha) return { authenticated: true, hasChar: false };
   const posse = lerPosse(db, userId);
+  const efeitos = efeitoPorPonto();
+  const apt = aptidoesDe(statusDe(ficha, [...posse.ids]));
   return {
     authenticated: true,
     hasChar: true,
-    char: { nome: ficha.name, nivel: ficha.nivel, raca: RACAS[ficha.raca].nome, variante: VARIANTES[ficha.raca]?.[varianteDe(ficha)]?.nome ?? null, origem: ORIGENS[ficha.origem].nome, pontos: ficha.pontos, gasto: posse.gasto },
+    char: {
+      nome: ficha.name, nivel: ficha.nivel, xp: ficha.xp, xpProximo: xpParaSubir(ficha.nivel), raca: RACAS[ficha.raca].nome, racaId: ficha.raca,
+      variante: VARIANTES[ficha.raca]?.[varianteDe(ficha)]?.nome ?? null, varianteRaridade: NOME_RARIDADE[VARIANTES[ficha.raca]?.[varianteDe(ficha)]?.raridade] ?? null,
+      tema: temaDe(ficha), avatar: avatarUrl(userId, ficha.avatar), zeni: ZENI_POR_ENQUANTO, pontos: ficha.pontos, gasto: posse.gasto, idade: ficha.age, historia: ficha.story, grau: nomeDoGrau(ficha.grau),
+      vidaMax: derivados(ficha).vidaMax, kiMax: derivados(ficha).kiMax, folegoMax: derivados(ficha).folegoMax,
+      atributos: Object.entries(ATRIBUTOS).map(([k, nome]) => ({
+        id: k, nome, valor: ficha.atributos?.[k] ?? 0, sigla: ATRIBUTO_INFO[k].sigla, resumo: ATRIBUTO_INFO[k].resumo, porPonto: efeitos[k] ?? [], aptidoes: apt.aptidoes[k] ?? [],
+      })),
+      outros: apt.outros,
+      talento: TALENTOS[ficha.talento]
+        ? { nome: TALENTOS[ficha.talento].nome, raridade: NOME_RARIDADE[ficha.talento_raridade] ?? NOME_RARIDADE[TALENTOS[ficha.talento].raridade], resumo: TALENTOS[ficha.talento].resumo }
+        : null,
+    },
+    inventario: listar(db, userId),
+    guiaTracos: guiaDeTracos(),
+    temas: Object.entries(TEMAS).map(([id, t]) => ({ id, nome: t.nome, resumo: t.resumo })),
     trees: ARVORES.map((a) => {
       const pos = layout(a);
       const nos = a.nos.map((no) => {
@@ -47,12 +89,14 @@ export function estado(db, userId) {
         const motivos = dono ? [] : faltas(ficha, a, no, posse);
         return {
           id: no.id, nome: no.nome, tipo: no.tipo, rank: no.rank ?? null, col: pos[no.id].col, row: pos[no.id].row,
-          pontos: no.pontos, nivel: no.nivel, requisito: no.requisito, requer: no.requer.map((p) => a.nos.find((n) => n.id === p).nome),
+          pontos: no.pontos, nivel: no.nivel, requisito: no.requisito, requer: no.requer.map((p) => a.nos.find((n) => n.id === p).nome), requerIds: [...no.requer],
+          dano: no.tipo === 'tecnica' ? no.dano ?? null : null, custo: no.custo ?? null,
           status: dono ? 'OWNED' : motivos.length ? 'LOCKED' : 'BUYABLE', motivos, regras: regrasDe(no), descricao: no.descricao ?? null,
         };
       });
       return {
-        id: a.id, nome: a.nome, raca: a.raca ?? null, variante: a.variante ?? null, varianteNome: a.variante ? VARIANTES[a.raca][a.variante].nome : null,
+        id: a.id, nome: a.nome, grupo: grupoDe(a), raca: a.raca ?? null,
+        resumo: a.variante ? VARIANTES[a.raca][a.variante].resumo ?? null : null, raridade: a.variante ? NOME_RARIDADE[VARIANTES[a.raca][a.variante].raridade] : null, variante: a.variante ?? null, varianteNome: a.variante ? VARIANTES[a.raca][a.variante].nome : null,
         sua: a.variante ? varianteDe(ficha) === a.variante : a.raca === ficha.raca, aberta: !motivoDaArvore(ficha, a, posse), motivo: motivoDaArvore(ficha, a, posse),
         comprados: nos.filter((n) => n.status === 'OWNED').length,
         colunas: Math.max(...nos.map((n) => n.col)) + 1, linhas: Math.max(...nos.map((n) => n.row)) + 1, arestas: arestas(a), nos,

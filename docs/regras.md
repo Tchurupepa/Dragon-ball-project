@@ -1,7 +1,9 @@
 # Regras do Dragon Ball RPG
 
 ## Ficha
-Três sorteios, com 3 giros extras em cada: **origem**, **raça** e **talento** (pity por conta: Épico em 50, Lendário em 100).
+Três sorteios, com 3 giros extras em cada: **raça**, **variante** e **talento**. A variante é da raça sorteada e vem em três raridades: **Comum 60%**, **Épica 30%** e **Lendária 10%**. Girar a variante não mexe na raça; girar a raça já sorteia uma variante nova, de graça. O pity abaixo é só do talento (pity por conta: Épico 10, Lendário 40, Mítico 200, Secreto 350). Não existe origem: todo personagem começa com 0 em cada atributo.
+
+**Talentos** (seis raridades): **Comum 47,4%**, **Rara 30%**, **Épica 17%**, **Lendária 5%**, **Mítica 0,5%** e **Secreta 0,1%**. Pity por conta (sorteios seguidos sem a raridade ou uma melhor): Épico 10, Lendário 40, Mítico 200, Secreto 350. O site mostra os traços Secretos só pelo nome. Há talentos de combate simples (vida, dano, esquiva, defesa, Ki) e de mapa: **alcance** (+casas nas técnicas à distância), **área** (+1 de raio), **empurrão** (+casas), **colisão** (empurrado que bate em obstáculo, borda ou criatura leva parte do golpe de novo), **penetração** (ignora parte da defesa), **abertura** (1º golpe da luta mais forte) e **último fôlego** (aguenta um golpe fatal, 1 vez por luta). Os tetos de `balance.js` subiram para caber os talentos grandes.
 A ficha nasce com 4 pontos e ganha 4 por nível. Patentes: Recruta, Guerreiro (10), Elite (25); Campeão e Lendário pedem a staff.
 
 | Raça | Chance | Identidade | Transformação no topo |
@@ -12,8 +14,8 @@ A ficha nasce com 4 pontos e ganha 4 por nível. Patentes: Recruta, Guerreiro (1
 | Arcosiano | 5% | telecinese e dano | Forma Final |
 
 ## Combate
-Mapa 10×6. Por turno: movimento (3 a 5 casas) e **uma ação comum** (golpe, técnica, concentrar Ki ou recuperar Stamina).
-- **Ki:** 100. Concentrar devolve 20. **Stamina:** 100; o golpe gasta 15 e recuperar devolve 30.
+Mapa 10×6. Por turno: movimento (3 a 5 casas) e **uma ação comum** (golpe, técnica, concentrar Ki ou recuperar Fôlego).
+- **Ki:** 100. Concentrar devolve 20. **Fôlego:** 100; é a barra dos golpes **físicos** (o golpe simples gasta 15 e as técnicas físicas gastam o próprio custo); anda +5 por turno e recuperar devolve 30. As técnicas de **Ki** (ondas, raios, esferas) gastam Ki. Talentos: `descontoFolegoPct` e `folegoPorTurno`.
 - **Investida:** andar 2 casas e golpear = dano x2 e +20 de Ki (recarga 2).
 - **Golpe Meteoro:** chance base 0,5% por lutador, mais passivas (máx. 40%). Dano x2,5 e estado Fluxo (+5% de Ki por turno, +20% de chance que cai a cada acerto, +10% de dano).
 - **Transformações:** 1 uso por luta, duram alguns turnos, não acumulam.
@@ -54,7 +56,7 @@ A variante é **sorteada junto com a raça** (girar a raça sorteia a variante d
 ### Os mestres
 | Mestre | Foco | Pontos | O que ensina |
 |---|---|---|---|
-| **Mestre Kame** (Tartaruga) | golpes físicos | 22 | Kamehameha (3 níveis), Jan-Ken e Chute Giratório (físicos), +10% e +10% de dano em golpes físicos |
+| **Mestre Kame** (Tartaruga) | golpes físicos | 22 | Jan-Ken e Chute Giratório (físicos), +10% de dano físico (Punhos) e +10% de dano físico com +4 de **iniciativa** (Peso do Casco); o **Kamehameha** é o último nó e a única versão dele no jogo |
 | **Mestre Karin** | esquiva | 12 | Ki Control (abre a árvore Ki Control), Zanzoken (reação escolhida), +15% de esquiva em passivas |
 | **Mr. Popo** | suporte e Ki | 31 | Tapete Voador (+1 casa), Ki Control (abre a árvore Ki Control), Chuva de Água Divina (área) e Pancada do Reino dos Sábios (ataques do arco inédito do anime), Chá de Popo (cura 30%), Despertar de Potencial |
 | **Kami-sama** | divino | 34 | Ki Control (abre a árvore Ki Control), Eco dos Antigos Deuses e Julgamento dos Espíritos (área; arco inédito do anime), Bênção do Guardião (cura 35%), esquiva, **Fusão Divina (só Namekusejin)** |
@@ -70,6 +72,18 @@ Cada árvore culmina em um topo. Custo, rank, pontos e requisito são calculados
 
 ## O que ficou diferente do projeto de Jujutsu
 - Toda técnica, passiva e transformação que se compra **funciona no combate**.
-- Sem sistema de requisitos por status: o requisito é o caminho na árvore. Os status Velocidade e Vitalidade já valem (movimento e vida); os outros esperam uma regra.
+- Sem sistema de requisitos por status: o requisito é o caminho na árvore.
+- **Atributos** (valem na luta; `ATRIBUTO_EFEITO` em `src/combat/balance.js`, passam pelos mesmos tetos das passivas). Por ponto:
+  - Força: +5 de Fôlego máx. (só isso).
+  - Velocidade: +1 de iniciativa, +1,5% de esquiva e +1 casa de movimento a cada 3 pontos.
+  - Vitalidade: +5 de vida máx., −1% de dano recebido e +0,5 de vida por turno.
+  - Reserva de Ki: +5 de Ki máx. e +0,5 de Ki por turno.
+  - Técnica: +0,5 pp de chance de Golpe Meteoro (só isso).
+  - Regeneração por turno soma e arredonda para baixo (0,5 por ponto = +1 a cada 2 pontos). Tetos extras: Ki máx. +100 e Fôlego máx. +60.
+- **Bloquear** (ação comum, 10 de Fôlego): corta 40% de TODO dano recebido até o início do seu próximo turno. A defesa no bloqueio (atributo, talento) soma ao corte, no máximo +30 (70% no total). Esquivar vem antes: golpe esquivado nem chega ao bloqueio.
+- **Fugir** (ação comum, com chance): 40% + chance de fuga (talento, Velocidade) + 3 por ponto de Velocidade que você tem a mais que o inimigo (ou −3 por ponto a menos) + 20 se ele está a mais de 3 casas. Fica entre 10% e 90%. Deu certo: a luta acaba sem vencedor e sem XP. Falhou: perdeu a ação comum.
+- **Atordoamento** (o efeito de controle): a técnica ou golpe atordoa com uma chance (Chute Giratório 25%, Soco blindado do Soldado 20%, no máximo 30%). O alvo perde a ação comum no turno seguinte (ainda anda) e fica **firme** (imune) por uma rodada, então não dá para encadear. A **resistência a efeitos** multiplica a chance por (1 − resistência).
+- Por ponto de atributo: Velocidade +2% de fuga, Vitalidade +1,5% de defesa no bloqueio, Reserva de Ki +1,5% de resistência a efeitos. Tetos: defesa no bloqueio 30, resistência 60, fuga 40.
+- O perfil no site (aba Atributos) mostra cada atributo com uma seta laranja: aberta, ela lista as **aptidões** daquele atributo (Velocidade: Iniciativa, Esquiva, Movimento e Chance de fuga, e assim por diante). O "?" de cada aptidão explica o que ela faz e mostra a conta aberta (`src/site/status.js`). O que não depende de atributo (dano, descontos) fica em "Outros status". Vestimenta e Relíquia entram como novas fontes quando existirem.
 - A régua é mais simples (sem teto por alcance nem camadas de dano).
 - Ainda não há login OAuth testado, guias, painel da staff nem imagens.

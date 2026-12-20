@@ -3,9 +3,9 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, StringSelectMenuBuilder }
 import { COR } from '../ui/cores.js';
 import { item, lista, panel, progresso } from '../ui/panel.js';
 import { NOS, regrasDe } from './arvores.js';
-import { ATAQUE_BASICO } from './balance.js';
+import { ATAQUE_BASICO, BLOQUEIO } from './balance.js';
 import { distancia, eObstaculo } from './grid.js';
-import { aliadoDe, alvoDe, custoDe } from './motor.js';
+import { alcanceDe, aliadoDe, alvoDe, bonusDe, chanceDeFuga, custoDe, recursoDe } from './motor.js';
 
 export function desenharMapa(e) {
   return Array.from({ length: e.grid.h }, (_, y) => Array.from({ length: e.grid.w }, (__, x) => {
@@ -14,6 +14,7 @@ export function desenharMapa(e) {
   }).join('')).join('\n');
 }
 const estadoDe = (p) => [
+  p.bloqueando ? '🛡️ Bloqueando' : null, p.atordoado ? '💫 Atordoado' : null,
   p.forma ? `✨ ${p.forma.nome} (${p.forma.turnos})` : null, p.fluxo ? '☄️ Fluxo' : null, p.sentindo ? `🔎 Sentindo o Ki (${p.sentindo.turnos})` : null, p.elevado ? `🔥 Ki elevado (${p.elevado.turnos})` : null,
   ...(p.reacoes ?? []).filter((r) => !(p.recargas[r] > 0)).map((r) => `${NOS[r].emoji} ${NOS[r].nome} disponível`),
 ].filter(Boolean).join(' · ');
@@ -38,7 +39,6 @@ function telaReacao(e, dono, id, note) {
     rows: [new ActionRowBuilder().addComponents(
       botao(id('reagir', 'sim'), `Usar ${n.nome}`, n.emoji, ButtonStyle.Success),
       botao(id('reagir', 'nao'), 'Receber o golpe', '🛡️', ButtonStyle.Secondary),
-      botao(id('fugir'), 'Fugir', '🏳️'),
     )],
   });
 }
@@ -55,18 +55,20 @@ export function telaCombate(e, { note = null } = {}) {
     : botao(id('passar'), null, '⏭️', ButtonStyle.Primary)));
   const rows = [0, 3, 6].map((i) => new ActionRowBuilder().addComponents(dpad.slice(i, i + 3)));
   rows.push(new ActionRowBuilder().addComponents(
-    botao(id('atacar'), 'Atacar', '⚔️', ButtonStyle.Danger, dono.usouComum || dist > ATAQUE_BASICO.alcance || dono.stamina < ATAQUE_BASICO.custoStamina),
+    botao(id('atacar'), 'Atacar', '⚔️', ButtonStyle.Danger, dono.usouComum || dist > ATAQUE_BASICO.alcance || dono.folego < ATAQUE_BASICO.custoFolego),
     botao(id('recuperar'), 'Concentrar Ki', '🔋', ButtonStyle.Secondary, dono.usouComum || dono.ki >= dono.kiMax),
-    botao(id('stamina'), 'Recuperar Stamina', '💨', ButtonStyle.Secondary, dono.usouComum || dono.stamina >= dono.staminaMax),
-    botao(id('fugir'), 'Fugir', '🏳️'),
+    botao(id('folego'), 'Recuperar Fôlego', '💨', ButtonStyle.Secondary, dono.usouComum || dono.folego >= dono.folegoMax),
+    botao(id('bloquear'), `Bloquear (−${Math.min(100, BLOQUEIO.reducaoPct + (bonusDe(dono).defesaBloqueioPct ?? 0))}%)`, '🛡️', ButtonStyle.Secondary,
+      dono.usouComum || dono.folego < Math.round(BLOQUEIO.custoFolego * (1 - (bonusDe(dono).descontoFolegoPct ?? 0) / 100))),
+    botao(id('fugir'), `Fugir (${chanceDeFuga(e, dono)}%)`, '🏳️', ButtonStyle.Secondary, dono.usouComum),
   ));
   if (dono.habilidades.length) {
     const opcoes = dono.habilidades.slice(0, 25).map((h) => {
       const n = NOS[h];
       const rec = dono.recargas[h] ?? 0;
-      const trava = rec >= 99 ? 'usada' : rec ? `recarga ${rec}` : dono.ki < custoDe(dono, n) ? 'sem Ki'
+      const trava = rec >= 99 ? 'usada' : rec ? `recarga ${rec}` : dono[recursoDe(n)] < custoDe(dono, n) ? (recursoDe(n) === 'folego' ? 'sem Fôlego' : 'sem Ki')
         : n.tipo !== 'elevar' && dono.usouComum ? 'ação comum usada'
-          : n.tipo === 'tecnica' && dist > n.alcance ? 'fora de alcance' : n.tipo === 'cura' && dono.hp >= dono.hpMax ? 'vida cheia'
+          : n.tipo === 'tecnica' && dist > alcanceDe(dono, n) ? 'fora de alcance' : n.tipo === 'cura' && dono.hp >= dono.hpMax ? 'vida cheia'
             : n.tipo === 'carregar' && dono.ki >= dono.kiMax ? 'Ki cheio' : n.tipo === 'doar' && !aliadoDe(e, dono) ? 'sem aliado' : null;
       return { label: `${n.nome}${trava ? ` (${trava})` : ''}`.slice(0, 100), value: h, emoji: n.emoji, description: regrasDe(n).join(' · ').slice(0, 100) };
     });
@@ -81,15 +83,15 @@ export function telaCombate(e, { note = null } = {}) {
     blocks: [
       `### 🗺️ Mapa\n${desenharMapa(e)}`,
       `### ❤️ Estado\n${lista(e.participantes.map((p) => item(`${p.emoji} **${p.nome}**${p.hp <= 0 ? ' ☠️' : ''}`,
-        `❤️ ${progresso(p.hp, p.hpMax)}${p.lado === 'jogador' ? ` · 🔷 Ki ${p.ki}/${p.kiMax} · 💨 ${p.stamina}/${p.staminaMax}` : ''}${kiLido(dono, p)}${estadoDe(p) ? ` · ${estadoDe(p)}` : ''}`)))}`,
+        `❤️ ${progresso(p.hp, p.hpMax)}${p.lado === 'jogador' ? ` · 🔷 Ki ${p.ki}/${p.kiMax} · 💨 Fôlego ${p.folego}/${p.folegoMax}` : ''}${kiLido(dono, p)}${estadoDe(p) ? ` · ${estadoDe(p)}` : ''}`)))}`,
       `### 📜 Últimos lances\n${e.log.join('\n')}`,
     ],
-    foot: `⏭️ encerra o turno · golpe gasta ${ATAQUE_BASICO.custoStamina} de Stamina · andar 2 casas e golpear faz a Investida`,
+    foot: `⏭️ encerra o turno · golpes físicos gastam Fôlego, técnicas de Ki gastam Ki (o golpe simples custa ${ATAQUE_BASICO.custoFolego} de Fôlego) · andar 2 casas e golpear faz a Investida`,
     rows,
   });
 }
 
-export function telaFim(e, { recompensa = null, fugiu = false } = {}) {
+export function telaFim(e, { recompensa = null, fugiu = !!e.fim?.fugiu } = {}) {
   const venceu = e.fim?.vencedor === 'jogador';
   const xp = recompensa && !recompensa.duplicate ? `\n✨ **+${recompensa.pago} XP**${recompensa.subiu ? ` · subiu ${recompensa.subiu} nível(is)` : ''}` : '';
   return panel({

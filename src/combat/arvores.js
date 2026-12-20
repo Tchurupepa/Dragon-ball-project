@@ -62,11 +62,9 @@ export const ARVORES = [
     com('O velho eremita da ilha: casco nas costas, óculos escuros e o segredo de uma onda que cabe em duas mãos.', raiz('ensinamentos_da_tartaruga', 'Ensinamentos do Mestre Kame')),
     tecnica('jan_ken', 'Punho Jan-Ken', '✊', 1, ['ensinamentos_da_tartaruga'], { dano: 14, fisico: true }),
     com('Carregar o casco de treino por meses endurece o punho: golpes físicos batem mais forte.', passiva('punhos_da_tartaruga', 'Punhos da Tartaruga', 3, ['jan_ken'], { fisicoPct: 10 })),
-    tecnica('kamehameha', 'Kamehameha', '🌊', 5, ['jan_ken'], { dano: 22, alcance: 5, recarga: 2 }),
-    tecnica('chute_giratorio', 'Chute Giratório', '🦶', 8, ['punhos_da_tartaruga'], { dano: 20, empurra: 1, recarga: 1, fisico: true }),
-    com('O peso do casco vira força nas pernas e nos braços: mais um degrau para os golpes físicos.', passiva('peso_do_casco', 'Peso do Casco', 8, ['chute_giratorio'], { fisicoPct: 10 })),
-    tecnica('kamehameha_concentrado', 'Kamehameha Concentrado', '🔷', 12, ['kamehameha'], { dano: 30, alcance: 6, recarga: 3 }),
-    tecnica('onda_suprema', 'Onda Suprema', '🌌', 20, ['kamehameha_concentrado', 'peso_do_casco'], { dano: 40, alcance: 6, unico: true }),
+    tecnica('chute_giratorio', 'Chute Giratório', '🦶', 8, ['punhos_da_tartaruga'], { dano: 20, empurra: 1, recarga: 1, fisico: true, atordoaPct: 25 }),
+    com('O peso do casco vira força nas pernas e nos braços: golpes físicos mais fortes e um primeiro passo mais rápido que o do inimigo.', passiva('peso_do_casco', 'Peso do Casco', 8, ['chute_giratorio'], { fisicoPct: 10, iniciativa: 4 })),
+    com('A técnica que Mestre Kame ensina e que ninguém mais fez igual: toda a escola caminha até aqui. É o fim da árvore, e não tem outra versão dela.', tecnica('kamehameha', 'Kamehameha', '🌊', 20, ['peso_do_casco'], { dano: 36, alcance: 6, recarga: 3 })),
   ]),
   arvore({ id: 'karin', nome: 'Mestre Karin · Torre Sagrada' }, [
     com('O gato que mora no alto da torre: quem chega até ele aprende a ouvir o Ki e a não estar mais onde o golpe cai.', raiz('subida_da_torre', 'Subida da Torre de Karin')),
@@ -134,7 +132,7 @@ export const ARVORES = [
     passiva('celulas_vivas', 'Células Vivas', 3, ['sangue_de_namek'], { hpPorTurno: 3 }),
     passiva('corpo_elastico', 'Corpo Elástico', 3, ['sangue_de_namek'], { vidaPct: 10 }),
     cura('regeneracao_namekusejin', 'Regeneração Namekusejin', '💚', 8, ['celulas_vivas'], 'C', 30, 30, 3),
-    tecnica('bracos_esticados', 'Braços Esticados', '🫲', 8, ['corpo_elastico'], { dano: 14, alcance: 3, puxa: 2, recarga: 1 }),
+    tecnica('bracos_esticados', 'Braços Esticados', '🫲', 8, ['corpo_elastico'], { dano: 14, alcance: 3, puxa: 2, recarga: 1, fisico: true }),
     tecnica('makankosappo', 'Makankosappo', '🌀', 15, ['bracos_esticados'], { dano: 30, alcance: 6, recarga: 3 }),
     forma('regeneracao_perfeita', 'Regeneração Perfeita', '🟩', 20, ['regeneracao_namekusejin', 'makankosappo'], 30, 3, { hpPorTurno: 5, reducaoPct: 10 }),
   ]),
@@ -266,20 +264,22 @@ export const ehAtiva = (n) => ['tecnica', 'forma', 'cura', 'sentir', 'doar', 'ca
 const ROTULO = {
   danoPct: (v) => `+${v}% de dano`, vidaPct: (v) => `+${v}% de vida`, movCasas: (v) => `+${v} casa de movimento`, kiPorTurno: (v) => `+${v} de Ki por turno`,
   hpPorTurno: (v) => `+${v} de vida por turno`, descontoPct: (v) => `−${v}% no custo de Ki`, reducaoPct: (v) => `−${v}% de dano recebido`,
-  meteoroPp: (v) => `+${v} pp de Golpe Meteoro`, desesperoPct: (v) => `+${v}% de dano com a vida em 50% ou menos`,
+  meteoroPp: (v) => `+${v} pp de Golpe Meteoro`, iniciativa: (v) => `+${v} de iniciativa (age antes na ordem dos turnos)`, desesperoPct: (v) => `+${v}% de dano com a vida em 50% ou menos`,
   controleOzaru: (v) => (v >= 100 ? 'controla o Ozaru por completo' : `−${v} pontos no risco de perder o controle do Ozaru`),
   zenkaiPct: (v) => `+${v}% nos ganhos de Zenkai (aguarda PvP e treinos)`, treinoPct: (v) => `+${v}% de pontos de treino (aguarda treinos)`,
   dinheiroPct: (v) => `+${v}% de ganho de dinheiro (aguarda a economia)`, tempoCriacaoPct: (v) => `−${v}% no tempo de criação (aguarda a oficina)`,
+  defesaBloqueioPct: (v) => `+${v}% de defesa no bloqueio`, resistenciaPct: (v) => `+${v}% de resistência a efeitos`, fugaPct: (v) => `+${v}% de chance de fuga`,
   materiaisPct: (v) => `−${v}% nos materiais de criação (aguarda a oficina)`, fisicoPct: (v) => `+${v}% de dano em golpes físicos`, esquivaPct: (v) => `+${v}% de esquiva`,
 };
 /** Texto de regras GERADO dos números. */
 export function regrasDe(n) {
   const p = [];
   if (n.tipo === 'tecnica') {
-    p.push(`dano ${n.dano}${n.area ? ' em área' : ''}`, `${n.custo} de Ki`, `alcance ${n.alcance}`);
+    p.push(`dano ${n.dano}${n.area ? ' em área' : ''}`, `${n.custo} de ${n.fisico ? 'Fôlego' : 'Ki'}`, `alcance ${n.alcance}`);
     p.push(n.unico ? '1 uso por luta' : n.recarga ? `recarga ${n.recarga}` : 'sem recarga');
     if (n.empurra) p.push(`empurra ${n.empurra}`);
     if (n.puxa) p.push(`puxa ${n.puxa}`);
+    if (n.atordoaPct) p.push(`${n.atordoaPct}% de chance de atordoar (resistência a efeitos reduz)`);
     if (n.fisico) p.push('golpe físico');
   }
   if (n.tipo === 'sentir') p.push(`sente o Ki de até ${n.alvos} alvos (mostra o % de Ki)`, 'sem linha de visão', `${n.custo} de Ki`, `recarga ${n.recarga}`, `bônus por ${n.turnos} turnos`);

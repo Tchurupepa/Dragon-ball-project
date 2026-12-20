@@ -9,9 +9,12 @@ import {
 } from './auth.js';
 import { siteConfig } from './config.js';
 import { ErroDeSite, comprar, estado } from './service.js';
+import { simular } from './simulador.js';
+import { ErroDeTema, trocarTema } from '../rpg/temas.js';
+import { guardarAvatar } from '../rpg/avatar.js';
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public');
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2' };
 const LIMITE_CORPO = 4096;
 
 // Cabeçalhos de TODA resposta: nada em cache, sem sniffing, sem iframe, scripts só do próprio site (sem inline).
@@ -72,8 +75,9 @@ export function createWebServer({ db, env = process.env, fetchImpl = fetch, agor
     const { access_token: token } = await troca.json();
     const eu = await fetchImpl('https://discord.com/api/users/@me', { headers: { Authorization: `Bearer ${token}` } });
     if (!eu.ok) return falha('usuario_recusado');
-    const { id } = await eu.json(); // o token do OAuth é descartado aqui: só o id importa
+    const { id, avatar } = await eu.json(); // o token do OAuth é descartado aqui: só o id e o hash da foto importam
     if (!/^\d{5,25}$/.test(String(id))) return falha('id_invalido');
+    guardarAvatar(db, String(id), avatar);
     return redirecionar(res, '/', { 'Set-Cookie': [cookieSessao(criarSessao(id, cfg.segredo, agora()), { https: cfg.https }), `dbz_state=; Path=/auth; Max-Age=0`] });
   }
 
@@ -114,6 +118,28 @@ export function createWebServer({ db, env = process.env, fetchImpl = fetch, agor
             const { arvore, no } = await lerCorpo(req);
             const recibo = comprar(db, id, String(arvore), String(no));
             return json(res, 200, { ok: true, recibo, state: estado(db, id) });
+          } catch (e) {
+            if (e instanceof ErroDeSite) return json(res, 400, { ok: false, erro: e.message });
+            throw e;
+          }
+        }
+        if (pathname === '/api/theme') {
+          const id = sessaoDe(req);
+          if (!id) return json(res, 401, { ok: false, erro: 'Entre pelo Discord primeiro.' });
+          try {
+            const { tema } = await lerCorpo(req);
+            trocarTema(db, id, tema);
+            return json(res, 200, { ok: true, state: estado(db, id) });
+          } catch (e) {
+            if (e instanceof ErroDeTema) return json(res, 400, { ok: false, erro: e.message });
+            throw e;
+          }
+        }
+        if (pathname === '/api/simulate') {
+          const id = sessaoDe(req);
+          if (!id) return json(res, 401, { ok: false, erro: 'Entre pelo Discord primeiro.' });
+          try {
+            return json(res, 200, { ok: true, ...simular(db, id, await lerCorpo(req)) });
           } catch (e) {
             if (e instanceof ErroDeSite) return json(res, 400, { ok: false, erro: e.message });
             throw e;

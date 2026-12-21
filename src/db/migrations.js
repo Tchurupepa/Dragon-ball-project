@@ -128,6 +128,13 @@ export const MIGRATIONS = [
       `);
     },
   },
+  {
+    version: 12,
+    name: 'Atributos gastam pontos: atr_pontos guarda o que foi posto em cada atributo; via_atributo marca os nós pagos com esse saldo',
+    up(db) {
+      db.exec("ALTER TABLE characters ADD COLUMN atr_pontos TEXT NOT NULL DEFAULT '{}'; ALTER TABLE skill_owned ADD COLUMN via_atributo INTEGER NOT NULL DEFAULT 0;");
+    },
+  },
 ];
 
 export function migrate(db, migrations = MIGRATIONS) {

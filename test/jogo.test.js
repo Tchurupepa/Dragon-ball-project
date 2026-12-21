@@ -9,7 +9,7 @@ import { ErroDeCombate, aplicar as aplicarComSorte, bonusDe, chanceMeteoro, cria
 import { auditarArvore, custoSugerido } from '../src/combat/regua.js';
 import { migrate } from '../src/db/migrations.js';
 import { PONTOS_INICIAIS } from '../src/rpg/balance.js';
-import { RACAS, TALENTOS, VARIANTES, varianteDe } from '../src/rpg/dados.js';
+import { ATRIBUTOS, RACAS, TALENTOS, VARIANTES, varianteDe } from '../src/rpg/dados.js';
 import { CRIACOES, custoDeCriacao, perfilForaDeLuta } from '../src/rpg/fora-de-luta.js';
 import { pontosDoZenkai } from '../src/rpg/zenkai.js';
 import { MIGRATIONS } from '../src/db/migrations.js';
@@ -17,7 +17,7 @@ import { cancelarRascunho, concederXp, confirmarFicha, getFicha, girar, iniciarR
 import { telaFicha, telaRascunho } from '../src/rpg/ficha-ui.js';
 import { sortearRaca, sortearTalento, sortearVariante } from '../src/rpg/sorteio.js';
 import { arestas, layout } from '../src/site/arvores.js';
-import { comprar, estado, nosComprados } from '../src/site/service.js';
+import { comprar, estado, nosComprados, subirAtributo } from '../src/site/service.js';
 import { medir } from '../src/ui/limites.js';
 
 const ID = '123456789012345678';
@@ -31,6 +31,8 @@ function ficha(db, { raca = 'humano', variante = undefined, nivel = 1, pontos = 
   iniciarRascunho(db, ID, DADOS, zero);
   confirmarFicha(db, ID);
   db.prepare('UPDATE characters SET raca = ?, variante = ?, nivel = ?, pontos = ? WHERE discord_id = ?').run(raca, variante ?? varianteDe({ raca }), nivel, pontos, ID);
+  // a maioria dos testes é sobre as árvores: dá saldo de sobra em todos os atributos (os testes de atributo zeram isso)
+  db.prepare('UPDATE characters SET atr_pontos = ? WHERE discord_id = ?').run(JSON.stringify({ forca: 99, velocidade: 99, vitalidade: 99, reserva_ki: 99, tecnica: 99 }), ID);
 }
 const lutador = (nos = [], extra = {}) => ({ id: 'j', nome: 'Kairo', emoji: '🥋', vidaMax: 100, nos, ...extra });
 const luta = (nos, inimigo = B.INIMIGOS.saibaman, extra) => criarCombate({ jogador: lutador(nos, extra), inimigo, id: 't' });
@@ -496,7 +498,7 @@ test('site: árvore de raça só para a raça; compra debita, barra repetida e a
   comprar(db, ID, 'tartaruga', 'ensinamentos_da_tartaruga');
   comprar(db, ID, 'tartaruga', 'jan_ken');
   assert.throws(() => comprar(db, ID, 'tartaruga', 'jan_ken'), /já tem/);
-  assert.equal(getFicha(db, ID).pontos, 2);
+  assert.equal(getFicha(db, ID).pontos, 4, 'nó não gasta ponto livre: gasta o saldo do atributo');
   assert.deepEqual(nosComprados(db, ID), ['ensinamentos_da_tartaruga', 'jan_ken']);
   assert.deepEqual(porId(iniciarTreino(db, 'c9', ID, {}), ID).habilidades, ['jan_ken']);
 });
@@ -509,4 +511,24 @@ test('site: desenho das árvores sem dois nós na mesma casa e um galho por pré
     assert.equal(arestas(a).length, a.nos.reduce((s, n) => s + n.requer.length, 0));
   }
   assert.ok(REGISTRO.ki_control);
+});
+
+test('atributos: o ponto vira valor + saldo da árvore do atributo; cada árvore bebe de um só atributo', () => {
+  const db = banco();
+  ficha(db, { raca: 'humano', pontos: 3 });
+  db.prepare("UPDATE characters SET atr_pontos = '{}' WHERE discord_id = ?").run(ID);
+  const base = estado(db, ID).char.atributos.find((a) => a.id === 'reserva_ki').valor;
+  assert.throws(() => comprar(db, ID, 'tartaruga', 'ensinamentos_da_tartaruga'), /Reserva de Ki/, 'sem ponto no atributo, nada de árvore');
+  assert.equal(subirAtributo(db, ID, 'reserva_ki').valor, base + 1);
+  subirAtributo(db, ID, 'reserva_ki'); subirAtributo(db, ID, 'reserva_ki');
+  assert.throws(() => subirAtributo(db, ID, 'reserva_ki'), /não tem ponto livre/);
+  assert.throws(() => subirAtributo(db, ID, '__proto__'), /inexistente/);
+  const e = estado(db, ID).char;
+  assert.equal(e.pontos, 0);
+  assert.equal(e.atributos.find((a) => a.id === 'reserva_ki').saldoArvore, 3);
+  // o saldo de Ki não paga árvore de outro atributo (Karin bebe de Velocidade)
+  assert.throws(() => comprar(db, ID, 'karin', 'subida_da_torre'), /Velocidade/);
+  const r = comprar(db, ID, 'tartaruga', 'ensinamentos_da_tartaruga');
+  assert.equal(r.saldo, 3 - r.custo);
+  for (const a of ARVORES) assert.ok(a.atributo && Object.hasOwn(ATRIBUTOS, a.atributo), `${a.id} precisa de um atributo`);
 });

@@ -38,9 +38,14 @@ const GERAIS = new Set(['ki_control']);
 const grupoDe = (a) => (a.raca ? 'raca' : GERAIS.has(a.id) ? 'geral' : 'mestre');
 
 const lerPosse = (db, id) => {
-  const linhas = db.prepare('SELECT tree_id, node_id, spent FROM skill_owned WHERE discord_id = ?').all(id);
-  return { ids: new Set(linhas.map((l) => l.node_id)), gasto: linhas.reduce((s, l) => s + l.spent, 0) };
+  const linhas = db.prepare('SELECT tree_id, node_id, spent, via_atributo FROM skill_owned WHERE discord_id = ?').all(id);
+  // gasto por atributo: só os nós pagos com o saldo dos atributos (os comprados antes dessa regra saíram dos pontos livres e não contam)
+  const viaAtributo = {};
+  for (const l of linhas) if (l.via_atributo) { const k = REGISTRO[l.tree_id]?.atributo; if (k) viaAtributo[k] = (viaAtributo[k] ?? 0) + l.spent; }
+  return { ids: new Set(linhas.map((l) => l.node_id)), gasto: linhas.reduce((s, l) => s + l.spent, 0), viaAtributo };
 };
+/** Saldo para gastar nas árvores de um atributo: pontos postos nele menos o que já comprou nas árvores dele. */
+const saldoDe = (ficha, posse, atributo) => Math.max(0, (ficha.atrPontos?.[atributo] ?? 0) - (posse.viaAtributo[atributo] ?? 0));
 /** Por que a árvore está fechada: raça errada, ou falta o ensinamento (nó `chave`) que a libera. */
 function motivoDaArvore(ficha, a, posse) {
   if (a.raca && ficha.raca !== a.raca) return `Exclusiva da raça ${RACAS[a.raca].nome}`;
@@ -59,7 +64,8 @@ function faltas(ficha, a, no, posse) {
   if (no.raca && ficha.raca !== no.raca) f.push(`Exclusiva da raça ${RACAS[no.raca].nome}`);
   if (ficha.nivel < no.nivel) f.push(`Nível ${no.nivel} (você está no ${ficha.nivel})`);
   for (const p of no.requer) if (!posse.ids.has(p)) f.push(`Requer ${a.nos.find((n) => n.id === p).nome}`);
-  if (ficha.pontos < no.pontos) f.push(`Faltam ${no.pontos - ficha.pontos} ponto(s) (custa ${no.pontos}, você tem ${ficha.pontos})`);
+  const saldo = saldoDe(ficha, posse, a.atributo);
+  if (saldo < no.pontos) f.push(`Faltam ${no.pontos - saldo} ponto(s) de ${ATRIBUTOS[a.atributo]} (custa ${no.pontos}, sobram ${saldo}); ponha pontos em ${ATRIBUTOS[a.atributo]} na aba Atributos`);
   return f;
 }
 
@@ -90,7 +96,7 @@ export function estado(db, userId) {
       tema: temaDe(ficha), avatar: avatarUrl(userId, ficha.avatar), zeni: ZENI_POR_ENQUANTO, pontos: ficha.pontos, gasto: posse.gasto, idade: ficha.age, historia: ficha.story, grau: nomeDoGrau(ficha.grau),
       vidaMax: derivados(ficha).vidaMax, kiMax: derivados(ficha).kiMax, folegoMax: derivados(ficha).folegoMax,
       atributos: Object.entries(ATRIBUTOS).map(([k, nome]) => ({
-        id: k, nome, valor: ficha.atributos?.[k] ?? 0, sigla: ATRIBUTO_INFO[k].sigla, resumo: ATRIBUTO_INFO[k].resumo, porPonto: efeitos[k] ?? [], aptidoes: apt.aptidoes[k] ?? [],
+        id: k, nome, valor: ficha.atributos?.[k] ?? 0, saldoArvore: saldoDe(ficha, posse, k), investido: ficha.atrPontos?.[k] ?? 0, sigla: ATRIBUTO_INFO[k].sigla, resumo: ATRIBUTO_INFO[k].resumo, porPonto: efeitos[k] ?? [], aptidoes: apt.aptidoes[k] ?? [],
       })),
       outros: apt.outros, proximoGrau: proximoGrauDe(ficha), lutas: historico.contagem, historico: historico.ultimas, conquistas: conquistasDe(ficha, [...posse.ids], historico.contagem),
       talento: TALENTOS[ficha.talento]
@@ -113,7 +119,7 @@ export function estado(db, userId) {
         };
       });
       return {
-        id: a.id, nome: a.nome, grupo: grupoDe(a), raca: a.raca ?? null,
+        id: a.id, nome: a.nome, grupo: grupoDe(a), raca: a.raca ?? null, atributo: a.atributo, atributoNome: ATRIBUTOS[a.atributo],
         resumo: a.variante ? VARIANTES[a.raca][a.variante].resumo ?? null : null, raridade: a.variante ? NOME_RARIDADE[VARIANTES[a.raca][a.variante].raridade] : null, variante: a.variante ?? null, varianteNome: a.variante ? VARIANTES[a.raca][a.variante].nome : null,
         sua: a.variante ? varianteDe(ficha) === a.variante : a.raca === ficha.raca, aberta: !motivoDaArvore(ficha, a, posse), motivo: motivoDaArvore(ficha, a, posse),
         comprados: nos.filter((n) => n.status === 'OWNED').length,
@@ -134,10 +140,24 @@ export function comprar(db, userId, treeId, nodeId) {
     if (posse.ids.has(nodeId)) throw new ErroDeSite('Você já tem essa habilidade.');
     const motivos = faltas(ficha, a, no, posse);
     if (motivos.length) throw new ErroDeSite(`Requisitos: ${motivos.join('; ')}.`);
-    const r = db.prepare('UPDATE characters SET pontos = pontos - ? WHERE discord_id = ? AND pontos >= ?').run(no.pontos, userId, no.pontos);
-    if (Number(r.changes) !== 1) throw new ErroDeSite('Saldo insuficiente.');
-    db.prepare('INSERT INTO skill_owned (discord_id, tree_id, node_id, spent, at) VALUES (?, ?, ?, ?, ?)').run(userId, treeId, nodeId, no.pontos, Date.now());
-    return { habilidade: no.nome, custo: no.pontos, saldo: ficha.pontos - no.pontos };
+    // o saldo foi conferido em altas dentro desta mesma transação: o nó é pago com os pontos do atributo da árvore, não com os livres
+    db.prepare('INSERT INTO skill_owned (discord_id, tree_id, node_id, spent, at, via_atributo) VALUES (?, ?, ?, ?, ?, 1)').run(userId, treeId, nodeId, no.pontos, Date.now());
+    return { habilidade: no.nome, custo: no.pontos, atributo: ATRIBUTOS[a.atributo], saldo: saldoDe(ficha, posse, a.atributo) - no.pontos };
+  });
+}
+
+/** Gasta 1 ponto livre num atributo: o valor sobe 1 (buff na luta) e o saldo das árvores daquele atributo sobe 1. */
+export function subirAtributo(db, userId, atributo) {
+  return transacao(db, () => {
+    const ficha = getFicha(db, userId);
+    if (!ficha) throw new ErroDeSite('Você ainda não tem ficha. Crie uma com /ficha no Discord.');
+    if (!Object.hasOwn(ATRIBUTOS, atributo) || !ATRIBUTO_INFO[atributo]) throw new ErroDeSite('Atributo inexistente.');
+    const r = db.prepare('UPDATE characters SET pontos = pontos - 1 WHERE discord_id = ? AND pontos >= 1').run(userId);
+    if (Number(r.changes) !== 1) throw new ErroDeSite('Você não tem ponto livre para gastar.');
+    const atributos = { ...ficha.atributos, [atributo]: (ficha.atributos[atributo] ?? 0) + 1 };
+    const atrPontos = { ...ficha.atrPontos, [atributo]: (ficha.atrPontos?.[atributo] ?? 0) + 1 };
+    db.prepare('UPDATE characters SET atributos = ?, atr_pontos = ? WHERE discord_id = ?').run(JSON.stringify(atributos), JSON.stringify(atrPontos), userId);
+    return { atributo: ATRIBUTOS[atributo], valor: atributos[atributo], livres: ficha.pontos - 1 };
   });
 }
 

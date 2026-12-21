@@ -23,7 +23,7 @@ export function transacao(db, fn) {
 /** Pity do talento da conta (para a tela do rascunho). */
 export const pityDaConta = (db, id) => lerPity(db, id);
 
-const lerFicha = (row) => (row ? { ...row, atributos: JSON.parse(row.atributos) } : null);
+const lerFicha = (row) => (row ? { ...row, atributos: JSON.parse(row.atributos), atrPontos: JSON.parse(row.atr_pontos ?? '{}') } : null);
 export const getFicha = (db, id) => lerFicha(db.prepare('SELECT * FROM characters WHERE discord_id = ?').get(id));
 export const getRascunho = (db, id) => db.prepare('SELECT * FROM sheet_sessions WHERE discord_id = ?').get(id) ?? null;
 

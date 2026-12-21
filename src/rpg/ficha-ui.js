@@ -97,7 +97,7 @@ export function telaFicha(f, { note = null, ephemeral = false } = {}) {
       blocoTalento(f.talento, f.talento_raridade),
       `### 📈 Progressão\n${lista([
         item(`**Nível ${f.nivel}**`, `XP ${progresso(f.xp, xpParaSubir(f.nivel))}`),
-        item(`**${nomeDoGrau(f.grau)}**`, `${f.pontos} ponto(s) para gastar no site (/site)`),
+        item(`**${nomeDoGrau(f.grau)}**`, `${f.pontos} ponto(s) livre(s) para pôr nos atributos no site (/site)`),
       ])}`,
       `### 📊 Atributos\n${atributos}\n-# Vida máx. ${d.vidaMax} · Ki máx. ${d.kiMax}`,
       `### 📖 História\n${cortar(f.story, 1200)}\n-# ${f.age} anos`,

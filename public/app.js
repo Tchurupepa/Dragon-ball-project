@@ -73,6 +73,10 @@
     LUPA: [['circle', { cx: 7, cy: 7, r: 4.5 }], ['path', { d: 'M10.5 10.5L14 14' }]],
     PORTA: [['path', { d: 'M6 2H3.5A1.5 1.5 0 0 0 2 3.5v9A1.5 1.5 0 0 0 3.5 14H6' }], ['path', { d: 'M10 5l3 3-3 3M13 8H6' }]],
     ZENI: [['path', { d: 'M4 3.5h8L4 12.5h8' }], ['path', { d: 'M3 8h7' }]],
+    PUNHO: [['path', { d: 'M4 7V5a1 1 0 012 0v1M6 6V4.5a1 1 0 012 0V6M8 6V4.8a1 1 0 012 0V7M10 6.5a1 1 0 012 0V10c0 2.2-1.6 3.5-4 3.5S4 12.2 4 10V7' }]],
+    CORACAO: [['path', { d: 'M8 13.5S2.5 10.2 2.5 6.3A2.9 2.9 0 018 5a2.9 2.9 0 015.5 1.3C13.5 10.2 8 13.5 8 13.5z' }]],
+    CHAMA: [['path', { d: 'M8 14c-2.6 0-4-1.7-4-3.8 0-2 1.4-3 2.2-4.7C6.8 4.3 7.4 3 7.2 2c2.4 1.2 4.8 3.7 4.8 8.2 0 2-1.4 3.8-4 3.8z' }], ['path', { d: 'M8 14c-1.1 0-1.8-.8-1.8-1.8 0-1.2 1-1.7 1.8-3 .8 1.3 1.8 1.8 1.8 3 0 1-.7 1.8-1.8 1.8z' }]],
+    OLHO: [['path', { d: 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z' }], ['circle', { cx: 8, cy: 8, r: 2.2 }]],
     ESTRELA: [['path', { d: 'M8 2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13.1l.7-4L2.2 6.3l4-.6z' }]],
   };
   const icone = (chave) => {
@@ -182,7 +186,7 @@
   async function comprar(arvore, no, botao) {
     botao.disabled = true;
     const r = await api('/api/buy', { arvore, no: no.id });
-    if (r.ok) { estado = r.state; toast(`${r.recibo.habilidade} comprada. Saldo: ${r.recibo.saldo} ponto(s).`); render(true); }
+    if (r.ok) { estado = r.state; toast(`${r.recibo.habilidade} comprada. Sobram ${r.recibo.saldo} ponto(s) de ${r.recibo.atributo}.`); render(true); }
     else { toast(r.erro ?? 'Não foi possível comprar.', 'erro'); botao.disabled = false; await puxar(true); }
   }
 
@@ -192,6 +196,7 @@
       el('div', { class: 'topo' }, el('h2', {}, no.nome), el('span', { class: 'selo' }, tipoLongo(no))),
       el('div', { class: `situacao ${no.status.toLowerCase()}` }, icone(no.status), ROTULO_STATUS[no.status]),
       el('div', { class: 'meta' }, `${no.pontos} ponto(s) · nível ${no.nivel} · caminho de ${no.requisito} ponto(s)`),
+      el('div', { class: 'meta paga-com' }, `Paga com ${arv.atributoNome}: você tem ${estado.char.atributos.find((a) => a.id === arv.atributo)?.saldoArvore ?? 0} ponto(s)`),
     ];
     if (no.descricao) filhos.push(el('div', { class: 'requer' }, no.descricao));
     if (no.regras.length) filhos.push(el('div', { class: 'regras' }, no.regras.join(' · ')));
@@ -287,11 +292,13 @@
             el('div', {}, el('h2', {}, c.nome), el('p', {}, `${c.raca}${c.variante ? ` · ${c.variante}` : ''}`))),
           el('div', { class: 'xp', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': c.xpProximo, 'aria-valuenow': c.xp, 'aria-label': 'Experiência' },
             el('span', { class: 'xp-barra' }, barra), el('span', { class: 'xp-texto' }, `${c.xp} / ${c.xpProximo} XP`)),
-          el('p', { class: 'inicio-pontos' }, `${c.pontos} ponto(s) livre(s) para gastar nas árvores`),
+          el('p', { class: 'inicio-pontos' }, `${c.pontos} ponto(s) livre(s) para distribuir nos atributos`),
           el('button', { class: 'botao-forte', type: 'button', onclick: () => irSecao('perfil') }, 'Abrir meu perfil', seta))));
   }
 
   let abaPerfil = 'carta';
+  let scanFeito = false; // o scouter conta os números só na primeira vez que a aba Atributos abre
+  const attrAnteriores = new Map(); // valor de cada atributo na última vez que a aba foi vista: se subiu, a célula nova acende
   let cartaVirada = false; // a carta do perfil está mostrando o verso
   const aptAbertas = new Set(); // atributos com a seta aberta (as aptidões à mostra)
   let aptAjuda = null; // "atributo:SIGLA" da aptidão cujo "?" está aberto
@@ -654,38 +661,36 @@
     const pct = c.xpProximo ? Math.min(100, Math.round((c.xp / c.xpProximo) * 100)) : 0;
     const barra = (cls = '') => { const cheia = el('span', { class: 'xp-cheia' }); cheia.style.width = `${pct}%`; return el('div', { class: `xp-barra grossa ${cls}`, role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': c.xpProximo, 'aria-valuenow': c.xp, 'aria-label': 'Experiência' }, cheia); };
     const poder = poderDe(c);
-    const celula = (rotulo, valor, cls = '') => el('div', { class: `celula ${cls}` }, el('small', {}, rotulo), el('strong', {}, valor));
     const linha = (chave, rotulo, valor, extra = null) => el('li', { class: 'linha-info-icone' }, el('span', { class: 'icone-redondo' }, icone(chave)),
       el('div', {}, el('small', {}, rotulo), el('strong', {}, valor, extra)));
 
-    const retrato = el('img', { src: `/img/racas/${c.racaId}.png`, alt: '', width: 150, height: 200 });
-    const moldura = el('div', { class: 'moldura' }, el('img', { class: 'moldura-esfera', src: ESFERA, alt: '', width: 96, height: 96 }), retrato);
-    retrato.addEventListener('error', () => retrato.remove());
-
-    const banner = el('header', { class: 'perfil-banner' }, moldura,
+    // Cabeçalho enxuto: quem é (patente, nome, raça), o nível com a barra de XP e dois selos (poder de luta e pontos livres).
+    // Vida, Ki e Fôlego ficam na carta; os pontos livres só aparecem aqui quando há ponto para gastar.
+    const banner = el('header', { class: 'perfil-banner' },
       el('div', { class: 'banner-texto' },
         el('p', { class: 'grau' }, icone('ESTRELA'), c.grau),
         el('h1', {}, c.nome),
-        el('p', { class: 'banner-linha' }, icone('PESSOA'), [c.raca, c.variante].filter(Boolean).join(' · ')),
-        el('p', { class: 'banner-chips' }, el('span', { class: 'chip' }, c.grau), el('span', { class: 'chip' }, `${c.idade} anos`))),
+        el('p', { class: 'banner-linha' }, icone('PESSOA'), [c.raca, c.variante].filter(Boolean).join(' · '), el('span', { class: 'banner-idade' }, `${c.idade} anos`))),
       el('div', { class: 'banner-lado' },
         el('div', { class: 'banner-nivel' },
           el('div', { class: 'nivel-caixa grande' }, el('small', {}, 'Nível'), el('strong', {}, String(c.nivel))),
           el('div', { class: 'perfil-xp' },
             el('div', { class: 'linha-xp' }, el('span', { class: 'rotulo-caps' }, 'Experiência'), el('span', { class: 'xp-texto' }, `${c.xp} / ${c.xpProximo}`)),
             barra(), el('p', {}, `Faltam ${faltam} de XP para o nível ${c.nivel + 1}.`))),
-        el('div', { class: 'banner-poder', title: dicaDoPoder(poder), tabindex: 0 }, icone('RAIO'), el('div', {}, el('small', {}, 'Poder de luta'), el('strong', {}, poder.total.toLocaleString('pt-BR'))))));
-
+        el('div', { class: 'banner-selos' },
+          el('div', { class: 'banner-poder', title: dicaDoPoder(poder), tabindex: 0 }, icone('RAIO'), el('div', {}, el('small', {}, 'Poder de luta'), el('strong', {}, poder.total.toLocaleString('pt-BR')))),
+          c.pontos > 0 ? el('button', { type: 'button', class: 'banner-pontos', onclick: () => { abaPerfil = 'atributos'; scanFeito = false; render(true); } }, el('strong', {}, String(c.pontos)), el('span', {}, c.pontos === 1 ? 'ponto livre' : 'pontos livres'), el('small', {}, 'Distribuir nos atributos')) : null)));
     const cartaAba = el('div', { class: 'carta-aba' },
       el('div', { class: 'duas-colunas' }, visaoCarta(c, poder),
         el('div', { class: 'coluna' }, visaoMetas(c),
           el('section', { class: 'cartao' }, el('h2', { class: 'rotulo-caps grande' }, 'Para fazer agora'),
             c.pontos > 0
-              ? el('button', { class: 'aviso-acao', type: 'button', onclick: () => irSecao('arvores') }, el('strong', {}, `${c.pontos} ponto(s) livre(s)`), el('span', {}, 'Gaste nas árvores para ficar mais forte.'))
+              ? el('button', { class: 'aviso-acao', type: 'button', onclick: () => { abaPerfil = 'atributos'; scanFeito = false; render(true); } }, el('strong', {}, `${c.pontos} ponto(s) livre(s)`), el('span', {}, 'Ponha nos atributos: eles ficam mais fortes e rendem pontos para as árvores.'))
               : el('p', { class: 'suave' }, 'Nada pendente. Os pontos novos chegam quando você sobe de nível.')),
           visaoHistorico(c))));
     const maior = Math.max(10, ...c.atributos.map((a) => a.valor));
-    const segmentos = (valor) => el('span', { class: 'segs', 'aria-hidden': 'true' }, Array.from({ length: maior }, (_, i) => el('span', { class: `seg${i < valor ? ' on' : ''}` })));
+    // Cada atributo tem cor e ícone próprios (classe a-<id> define --cor-a); as células acesas brilham e a última solta faíscas.
+    const ICONE_ATRIBUTO = { forca: 'PUNHO', velocidade: 'RAIO', vitalidade: 'CORACAO', reserva_ki: 'CHAMA', tecnica: 'OLHO' };
     const alternar = (id) => { if (aptAbertas.has(id)) { aptAbertas.delete(id); aptAjuda = null; } else aptAbertas.add(id); render(true); };
     const fontesDe = (l) => (l.fontes.length ? l.fontes.join(' · ') : 'sem bônus agora') + (l.teto ? ` · ${l.teto}` : '');
     const aptidao = (a, ap) => {
@@ -702,32 +707,161 @@
         el('p', { class: 'suave' }, `De onde vem: ${fontesDe(ap)}.`),
         el('p', { class: 'suave' }, 'Vestimenta: ainda não existe. Quando chegar, soma aqui como mais uma fonte.')) : null;
     };
-    const atributos = el('div', { class: 'coluna' },
-      el('section', { class: 'cartao' }, el('h2', { class: 'rotulo-caps grande' }, 'Atributos'),
-        el('ul', { class: 'lista-atributos' }, c.atributos.map((a) => {
-          const aberto = aptAbertas.has(a.id);
-          return el('li', { class: `atributo${aberto ? ' aberto' : ''}` },
-            el('div', { class: 'atributo-topo' },
-              el('span', { class: 'rotulo-caps' }, a.nome),
-              segmentos(a.valor),
-              el('strong', { class: 'atributo-valor' }, String(a.valor)),
-              el('button', { type: 'button', class: 'seta-atributo', 'aria-expanded': String(aberto), 'aria-label': `${aberto ? 'Fechar' : 'Abrir'} as aptidões de ${a.nome}`, onclick: () => alternar(a.id) }, icone('SETA'))),
-            aberto ? el('div', { class: 'aptidoes' },
-              el('p', { class: 'suave pequeno' }, `${a.resumo}. Cada ponto: ${a.porPonto.join(' · ')}.`),
-              el('ul', { class: 'apts' }, a.aptidoes.map((ap) => aptidao(a, ap))), detalhe(a)) : null);
-        }))),
-      el('section', { class: 'cartao' }, el('h2', { class: 'rotulo-caps grande' }, 'Outros status'),
-        el('p', { class: 'suave pequeno' }, 'Não vêm dos atributos: só de passivas e traços (e de vestimentas, quando existirem). Cada número mostra a conta.'),
-        c.outros.map((g) => el('div', { class: 'grupo-status' }, el('h3', { class: 'rotulo-caps' }, g.grupo),
-          el('ul', { class: 'status' }, g.linhas.map((l) => el('li', {}, el('div', { class: 'status-topo' }, el('span', {}, l.nome), el('strong', {}, l.valor)),
-            l.fontes.length ? el('small', { class: 'suave' }, l.fontes.join(' · ') + (l.teto ? ` · ${l.teto}` : '')) : (l.teto ? el('small', { class: 'suave' }, l.teto) : null))))))));
+    // Aba Atributos: à esquerda o herói com aura (cor e tamanho pelo total) e o radar; à direita as barras; embaixo o scouter.
+    const naAba = abaPerfil === 'atributos';
+    const soma = c.atributos.reduce((s, a) => s + a.valor, 0);
+    const subiram = naAba ? c.atributos.filter((a) => attrAnteriores.has(a.id) && a.valor > attrAnteriores.get(a.id)) : [];
+    const novasDe = (a) => (subiram.includes(a) ? [attrAnteriores.get(a.id), a.valor] : null);
+    const escanear = naAba && !scanFeito; if (escanear) scanFeito = true;
+    const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Conta de 0 até o número do texto (ex.: "+5 por turno", "12%", "300"); `atraso` espera antes de começar (o scan liga tudo em sequência).
+    const contar = (strong, texto, atraso = 0) => {
+      const m = /-?\d+(?:[.,]\d+)?/.exec(texto); if (!m || reduzido) return;
+      const dec = (m[0].split(/[.,]/)[1] ?? '').length, alvo = parseFloat(m[0].replace(',', '.')), sep = m[0].includes(',') ? ',' : '.';
+      const zero = texto.replace(m[0], (0).toFixed(dec).replace('.', sep)); strong.textContent = zero;
+      setTimeout(() => {
+        const ini = performance.now(), dur = 700 + Math.random() * 300;
+        const passo = (agora) => {
+          const f = Math.min(1, (agora - ini) / dur);
+          strong.textContent = texto.replace(m[0], (alvo * (1 - (1 - f) ** 3)).toFixed(dec).replace('.', sep)); if (f < 1) requestAnimationFrame(passo);
+        };
+        requestAnimationFrame(passo);
+      }, atraso);
+    };
+    // Coluna do personagem: a foto da ficha (avatar do Discord, ou a padrão) numa carta reta, aura de ki em chamas pelos quatro lados e, na abertura da aba, o scouter escaneando.
+    const AURAS = [['branca', '235 245 255', 0], ['azul', '77 179 255', 12], ['dourada', '255 200 60', 32], ['rubra', '255 90 70', 50]];
+    const heroi = (() => {
+      const nivelAura = AURAS.reduce((n, a, i) => (soma >= a[2] ? i : n), 0);
+      const [nomeAura, rgb, piso] = AURAS[nivelAura], proxima = AURAS[nivelAura + 1] ?? null;
+      const k = 0.55 + Math.min(soma, 60) / 60 * 0.9; // intensidade: sobe com a soma dos atributos
+      const palco = el('div', { class: `heroi-palco aura-${nomeAura}${subiram.length ? ' aura-pisca' : ''}` });
+      palco.style.setProperty('--aura-rgb', rgb);
+      // Fogo de ki: línguas finas e pontudas coladas às bordas da carta, em três camadas (larga e lenta, média, núcleo claro e rápido).
+      // Mais altas em cima e nos lados de cima (inclinadas para cima), baixas embaixo; o tamanho cresce com a soma (k). `sem` faz o tremor de cada uma ser diferente.
+      const CAMADAS = [{ c: 'c1', w: 1.45, h: 1, dur: 2.6 }, { c: 'c2', w: 1, h: 0.86, dur: 1.7 }, { c: 'c3', w: 0.55, h: 0.62, dur: 1.15 }];
+      const lingua = (bx, by, rot, w, h, i, cam) => {
+        const f = el('span', { class: `lingua ${cam.c}` });
+        f.style.setProperty('--bx', bx); f.style.setProperty('--by', by); f.style.setProperty('--rot', `${rot}deg`);
+        f.style.setProperty('--w', `${Math.round(w * cam.w)}px`); f.style.setProperty('--h', `${Math.round(h * cam.h * k)}px`);
+        f.style.setProperty('--dur', `${(cam.dur + (i % 4) * 0.13).toFixed(2)}s`); f.style.setProperty('--atraso', `${-((i * 0.37) % cam.dur).toFixed(2)}s`);
+        return f;
+      };
+      const linguas = [];
+      for (const cam of CAMADAS) {
+        for (let i = 0; i < 15; i++) { const x = 4 + i * (92 / 14), centro = 1 - Math.abs(i - 7) / 9; linguas.push(lingua(`${x.toFixed(1)}%`, 'var(--topo)', (i - 7) * 2.2 + ((i * 7) % 5) - 2, 30, 78 + centro * 62 + (i % 3) * 18, i, cam)); }
+        for (let j = 0; j < 8; j++) {
+          const y = 5 + j * 11, alt = 1 - j * 0.085, inclina = -50 - j * 5; // do alto (alta, apontando para cima e para fora) até embaixo (baixa, lateral)
+          linguas.push(lingua('var(--lado)', `${y}%`, inclina, 26, 70 * alt + 12, j + 20, cam));
+          linguas.push(lingua('calc(100% - var(--lado))', `${y + 3}%`, -inclina, 26, 70 * alt + 12, j + 30, cam));
+        }
+        for (let i = 0; i < 7; i++) linguas.push(lingua(`${6 + i * 14.7}%`, 'calc(100% - var(--base))', 180 + (i - 3) * 4, 24, 26 + (i % 2) * 10, i + 40, cam));
+      }
+      const faiscas = Array.from({ length: 14 }, (_, i) => {
+        const f = el('span', { class: 'faisca-ki' });
+        f.style.setProperty('--x', `${8 + ((i * 37) % 84)}%`); f.style.setProperty('--dx', `${((i * 53) % 41) - 20}px`);
+        f.style.setProperty('--sobe', `${Math.round((70 + (i % 5) * 22) * k)}px`); f.style.setProperty('--dur', `${(2.2 + (i % 4) * 0.6).toFixed(1)}s`); f.style.setProperty('--atraso', `${-(i * 0.71 % 4).toFixed(2)}s`);
+        return f;
+      });      const foto = el('img', { class: 'carta-foto', src: (c.avatar ?? '').replace('size=96', 'size=512') || ESFERA, alt: `Foto de ${c.nome}`, referrerpolicy: 'no-referrer' });
+      foto.addEventListener('error', () => { if (!foto.src.endsWith(ESFERA)) foto.src = ESFERA; }, { once: true });
+      const moldura = el('div', { class: 'carta-moldura' }, foto);
+      const poderTotal = poder.total.toLocaleString('pt-BR');
+      const leitura = el('div', { class: `scan-poder${escanear && !reduzido ? ' entra' : ''}` }, el('small', {}, 'PODER DE LUTA'), el('strong', {}, poderTotal));
+      if (escanear) contar(leitura.querySelector('strong'), poderTotal, 2500);
+      moldura.append(leitura);
+      if (escanear && !reduzido) moldura.append(el('div', { class: 'scan-mira', 'aria-hidden': 'true' },
+        el('i', { class: 'scan-linha' }), el('i', { class: 'canto c1' }), el('i', { class: 'canto c2' }), el('i', { class: 'canto c3' }), el('i', { class: 'canto c4' }),
+        el('span', { class: 'scan-txt t1' }, 'ANALISANDO ▮'), el('span', { class: 'scan-txt t2' }, 'KI LOCK 00:03'), el('span', { class: 'scan-txt t3' }, 'ID ' + String(c.nome).toUpperCase().slice(0, 10))));
+      palco.append(el('div', { class: 'aura' }), ...linguas, ...faiscas,
+        el('div', { class: 'carta-heroi' }, moldura,
+          el('div', { class: 'carta-nome' }, el('strong', {}, c.nome), el('small', {}, [c.raca, c.variante].filter(Boolean).join(' · ') + ` · NV ${c.nivel}`))));
+      const faltaTxt = proxima ? `Aura ${nomeAura} · ${soma} / ${proxima[2]} para a ${proxima[0]}` : `Aura ${nomeAura} · ${soma} · intensidade máxima`;
+      const pctAura = proxima ? Math.round(((soma - piso) / (proxima[2] - piso)) * 100) : 100;
+      const enche = el('span', { class: 'aura-cheia' }); enche.style.width = `${pctAura}%`;
+      const secao = el('section', { class: 'painel-corte heroi' },
+        el('div', { class: 'attr-cabeca' }, el('h2', {}, 'Presença de ki')),
+        palco,
+        el('div', { class: 'aura-info' }, el('p', {}, faltaTxt), el('div', { class: 'aura-barra', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pctAura, 'aria-label': 'Progresso para a próxima aura' }, enche)),
+        el('div', { class: 'radar-faixa' }, el('span', {}, 'Radar de poder'), el('span', { class: 'deco' }, 'SCAN 05/05')),
+        el('div', { class: 'heroi-radar' }, radarDe(c.atributos)));
+      secao.style.setProperty('--aura-rgb', rgb);
+      return secao;
+    })();
+    const segmentosNovos = (a) => {
+      const nova = novasDe(a);
+      return el('span', { class: 'segs', 'aria-hidden': 'true' }, Array.from({ length: maior }, (_, i) => {
+        const ehNova = nova && i >= nova[0] && i < nova[1];
+        const s = el('span', { class: `seg${i < a.valor ? ' on' : ''}${i === a.valor - 1 ? ' ponta' : ''}${ehNova ? ' nova' : ''}` });
+        if (ehNova && !reduzido) for (let k = 0; k < 9; k++) {
+          const f = el('i', { class: 'fagulha' }); const ang = (k / 9) * Math.PI * 2 + Math.random() * 0.5, d = 14 + Math.random() * 14;
+          f.style.setProperty('--dx', `${(Math.cos(ang) * d).toFixed(1)}px`); f.style.setProperty('--dy', `${(Math.sin(ang) * d - 4).toFixed(1)}px`); s.append(f);
+        }
+        return s;
+      }));
+    };
+    const subir = async (a, botao) => {
+      botao.disabled = true;
+      const r = await api('/api/attr', { atributo: a.id });
+      if (r.ok) { estado = r.state; render(true); } else { toast(r.erro ?? 'Não foi possível subir o atributo.', 'erro'); botao.disabled = false; await puxar(true); }
+    };
+    // Faixas inclinadas: ícone, nome, número grande, rank em letra, células, o que o atributo faz agora e o que o próximo ponto dá.
+    // Ao passar o mouse (ou focar) a faixa abre: descrição e as árvores que bebem desse atributo. Tudo vem dos dados que o servidor já manda.
+    const rankDe = (v) => (v >= 11 ? 'S' : v >= 9 ? 'A' : v >= 7 ? 'B' : v >= 5 ? 'C' : v >= 3 ? 'D' : v >= 1 ? 'E' : 'F');
+    const arvoresDe = (a) => (estado.trees ?? []).filter((t) => t.atributo === a.id).map((t) => t.nome.split(' · ').at(-1));
+    const faixa = (a, i) => {
+      const aberto = aptAbertas.has(a.id);
+      const usam = arvoresDe(a);
+      const valorEl = el('strong', { class: `atributo-valor${subiram.includes(a) ? ' pop' : ''}` }, String(a.valor));
+      const li = el('li', { class: `atributo faixa a-${a.id}${aberto ? ' aberto' : ''}${escanear && !reduzido ? ' scan-entra' : ''}`, 'data-sigla': a.sigla },
+        el('div', { class: 'faixa-corpo', 'data-sigla': a.sigla },
+          el('div', { class: 'faixa-id' }, ICONE_ATRIBUTO[a.id] ? icone(ICONE_ATRIBUTO[a.id]) : null,
+            el('div', {}, el('span', { class: 'faixa-nome' }, a.nome), el('small', { class: 'saldo-arv', title: 'Pontos para gastar nas árvores deste atributo' }, `árvores: ${a.saldoArvore} pt`))),
+          el('div', { class: 'faixa-num' },
+            valorEl,
+            el('span', { class: `faixa-rank rk-${rankDe(a.valor)}`, title: 'Rank do atributo: F, E, D, C, B, A, S' }, rankDe(a.valor))),
+          el('div', { class: 'faixa-meio' }, segmentosNovos(a),
+            el('p', { class: 'faixa-agora', title: a.aptidoes.map((ap) => `${ap.nome} ${ap.valor}`).join(' · ') }, el('b', {}, 'Agora'), a.aptidoes.slice(0, 2).map((ap) => `${ap.nome} ${ap.valor}`).join(' · '))),
+          el('div', { class: 'faixa-botoes' },
+            el('button', { type: 'button', class: 'mais-atributo', disabled: c.pontos < 1, 'aria-label': `Pôr 1 ponto em ${a.nome}`, title: c.pontos < 1 ? 'Sem pontos livres' : `Pôr 1 ponto em ${a.nome}`, onclick: (e) => subir(a, e.currentTarget) }, '+'),
+            el('button', { type: 'button', class: 'seta-atributo', 'aria-expanded': String(aberto), 'aria-label': `${aberto ? 'Fechar' : 'Abrir'} as aptidões de ${a.nome}`, onclick: () => alternar(a.id) }, icone('SETA')))),
+        el('div', { class: 'faixa-hover' }, el('div', {},
+          el('p', { class: 'faixa-prox' }, el('b', {}, 'Próximo ponto'), a.porPonto.join(' · ')),
+          el('p', {}, el('b', {}, a.sigla), ` ${a.resumo}.`),
+          usam.length ? el('p', {}, el('b', {}, 'Árvores que usam'), usam.slice(0, 5).join(' · ') + (usam.length > 5 ? ` · +${usam.length - 5}` : '')) : null)),
+        aberto ? el('div', { class: 'aptidoes' },
+          el('p', { class: 'suave pequeno' }, `${a.resumo}. Cada ponto: ${a.porPonto.join(' · ')}.`),
+          el('ul', { class: 'apts' }, a.aptidoes.map((ap) => aptidao(a, ap))), detalhe(a)) : null);
+      if (escanear && !reduzido) { li.style.setProperty('--atraso', `${0.55 + i * 0.4}s`); contar(valorEl, String(a.valor), (0.55 + i * 0.4) * 1000 + 150); }
+      return li;
+    };
+    const cartaoAtributos = el('section', { class: 'attr-painel' },
+      el('div', { class: 'attr-cabeca' }, el('h2', {}, 'Atributos'),
+        el('span', { class: `chip-livres${c.pontos > 0 ? ' tem' : ''}` }, c.pontos > 0 ? `Pontos livres: ${c.pontos}` : 'Sem pontos livres')),
+      el('p', { class: 'attr-regra' }, 'Cada ponto sobe o atributo (e o que ele dá na luta) e rende 1 ponto para gastar nas árvores dele.'),
+      el('ul', { class: 'lista-atributos' }, c.atributos.map(faixa)));
+    if (naAba) c.atributos.forEach((a) => attrAnteriores.set(a.id, a.valor));
+    // Scouter: painel verde translúcido com leitura digital; cada número é "escaneado" (conta rápido até o valor) na primeira abertura.
+    const iconeStatus = (nome) => (/vida/i.test(nome) ? 'CORACAO' : /ki|f[oô]lego/i.test(nome) ? 'CHAMA' : /iniciativa|movimento/i.test(nome) ? 'RAIO' : /dano|golpe|cr[ií]t|ataque/i.test(nome) ? 'PUNHO' : /defesa|resist|esquiva/i.test(nome) ? 'ESCUDO' : /chance|precis|meteoro|alcance/i.test(nome) ? 'OLHO' : 'ESTRELA');
+    const linhaStatus = (l) => {
+      const num = parseFloat(((/-?\d+(?:[.,]\d+)?/.exec(l.valor) ?? ['x'])[0]).replace(',', '.'));
+      const apagado = num === 0 && !l.fontes.length;
+      const valor = el('strong', {}, l.valor); if (escanear) contar(valor, l.valor, 2300);
+      return el('li', { class: `sc-linha${apagado ? ' apagado' : ''}${l.fontes.length ? ' bonus' : ''}` },
+        el('span', { class: 'sc-icone' }, icone(iconeStatus(l.nome))),
+        el('span', { class: 'sc-nome' }, l.nome, l.fontes.length || l.teto ? el('small', {}, [l.fontes.join(' · '), l.teto].filter(Boolean).join(' · ')) : null),
+        valor);
+    };
+    const scouter = el('section', { class: 'sc-painel' },
+      el('div', { class: 'attr-cabeca verde' }, el('h2', {}, 'Scouter'), el('span', { class: 'chip-livres tem' }, 'Scan completo')),
+      el('p', { class: 'sc-aviso' }, 'Não vêm dos atributos: só de passivas e traços (e de vestimentas, quando existirem). Cada número mostra a conta.'),
+      c.outros.map((g) => el('div', { class: 'sc-grupo' }, el('h3', {}, g.grupo), el('ul', { class: 'sc-lista' }, g.linhas.map(linhaStatus)))),
+      el('p', { class: 'sc-deco', 'aria-hidden': 'true' }, 'SCAN COMPLETE · UNIT 05 · ID 0xDB-Z'));
+    const atributos = el('div', { class: 'aba-atributos' }, el('div', { class: 'attr-layout' }, heroi, el('div', { class: 'coluna' }, cartaoAtributos, scouter)));
 
     const painel = abaPerfil === 'conquistas' ? el('div', { class: 'carta-aba' }, visaoConquistas(c)) : ({ carta: cartaAba, atributos, aparencia: visaoAparencia(c) }[abaPerfil] ?? cartaAba);
 
     return el('section', { class: 'perfil' }, banner,
-      el('div', { class: 'celulas' }, celula('Vida', String(c.vidaMax), 'vida'), celula('Ki', String(c.kiMax), 'ki'), celula('Fôlego', String(c.folegoMax), 'folego'), celula('Pontos livres', String(c.pontos), 'livres'), celula('Pontos gastos', String(c.gasto))),
       el('nav', { class: 'abas-perfil', 'aria-label': 'Partes do perfil' },
-        ABAS_PERFIL.map(([id, nome]) => el('button', { type: 'button', class: id === abaPerfil ? 'ativa' : '', 'aria-current': id === abaPerfil ? 'true' : false, onclick: () => { abaPerfil = id; render(true); } }, nome))),
+        ABAS_PERFIL.map(([id, nome]) => el('button', { type: 'button', class: id === abaPerfil ? 'ativa' : '', 'aria-current': id === abaPerfil ? 'true' : false, onclick: () => { if (id !== abaPerfil) scanFeito = false; abaPerfil = id; render(true); } }, nome))),
       painel);
   }
 
@@ -1157,7 +1291,7 @@
     const bonus = Object.entries(r.bonus).filter(([, v]) => v).map(([k, v]) => (ROTULO_BONUS[k] ? ROTULO_BONUS[k](v) : null)).filter(Boolean);
     const celula = (t, cls = '') => el('td', { class: cls }, t);
     caixa.replaceChildren(...[
-      el('p', { class: 'resumo-sim' }, el('strong', {}, `${r.pontos} ponto(s)`), ` na build (você tem ${estado.char.pontos} livre(s)). Vida máxima ${r.vidaMax}.`),
+      el('p', { class: 'resumo-sim' }, el('strong', {}, `${r.pontos} ponto(s)`), ` na build (cada árvore paga com os pontos do seu atributo). Vida máxima ${r.vidaMax}.`),
       r.formas.length ? el('label', { class: 'campo' }, 'Transformação ativa',
         el('select', { onchange: (e) => { sim.forma = e.target.value; recalcular(0); } },
           el('option', { value: '' }, 'Nenhuma'), r.formas.map((f) => el('option', { value: f.id, selected: sim.forma === f.id }, f.nome)))) : null,

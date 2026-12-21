@@ -52,6 +52,12 @@ test('HTTP: página de verdade, cabeçalhos, 401 sem sessão, 403 de outra orige
     const mapa = await fetch(`${base}/img/mapa.jpg`);
     assert.equal(mapa.status, 200);
     assert.equal(mapa.headers.get('content-type'), 'image/jpeg', 'o mapa do mundo precisa do tipo certo');
+    assert.equal((await fetch(`${base}/intro.js`)).status, 200, 'a abertura do site precisa ser servida');
+    assert.equal((await fetch(`${base}/intro.css`)).status, 200);
+    const video = await fetch(`${base}/video/cristal-laranja.mp4`, { headers: { Range: 'bytes=0-99' } });
+    assert.equal(video.status, 206, 'o vídeo da abertura precisa aceitar Range');
+    assert.equal(video.headers.get('content-type'), 'video/mp4');
+    assert.equal((await video.arrayBuffer()).byteLength, 100);
   } finally { await fechar(); }
 });
 
@@ -73,8 +79,22 @@ test('HTTP: link do /site → cookie → compra → saldo', async () => {
     assert.equal(new Set(linhas.map((l) => l.nome)).size, linhas.length, 'cada status aparece uma vez só');
     assert.ok(e.char.atributos.flatMap((a) => a.aptidoes).every((a) => a.sigla.length === 3 && a.ajuda));
     assert.ok(e.trees.filter((t) => t.variante).every((t) => t.raridade && t.resumo), 'toda variante traz raridade e resumo');
+    // sem ponto no atributo da árvore (Kame bebe de Reserva de Ki) a compra é recusada; o ponto livre não paga nó
+    const recusa = await post(base, '/api/buy', { arvore: 'tartaruga', no: 'ensinamentos_da_tartaruga' }, { Cookie: cookie });
+    assert.equal(recusa.status, 400);
+    assert.match((await recusa.json()).erro, /Reserva de Ki/);
+    // atributo: exige sessão, recusa o desconhecido, gasta 1 livre, sobe o valor e rende saldo para a árvore dele
+    assert.equal((await post(base, '/api/attr', { atributo: 'reserva_ki' })).status, 401);
+    assert.equal((await post(base, '/api/attr', { atributo: 'nao_existe' }, { Cookie: cookie })).status, 400);
+    const sobe = await (await post(base, '/api/attr', { atributo: 'reserva_ki' }, { Cookie: cookie })).json();
+    assert.equal(sobe.state.char.pontos, 3);
+    const rki = sobe.state.char.atributos.find((a) => a.id === 'reserva_ki');
+    assert.equal(rki.valor, e.char.atributos.find((a) => a.id === 'reserva_ki').valor + 1);
+    assert.equal(rki.saldoArvore, 1);
+    assert.equal(sobe.state.trees.find((t) => t.id === 'tartaruga').atributo, 'reserva_ki');
     const c = await (await post(base, '/api/buy', { arvore: 'tartaruga', no: 'ensinamentos_da_tartaruga' }, { Cookie: cookie })).json();
-    assert.equal(c.state.char.pontos, 3);
+    assert.equal(c.state.char.pontos, 3, 'a compra gasta o saldo do atributo, não os livres');
+    assert.equal(c.state.char.atributos.find((a) => a.id === 'reserva_ki').saldoArvore, 0);
     // guia de traços: todas as raridades, com chance (a Secreta sem chance) e ao menos um traço cada
     assert.deepEqual(e.guiaTracos.raridades.map((r) => r.nome), ['Comum', 'Rara', 'Épica', 'Lendária', 'Mítica', 'Secreta']);
     assert.equal(e.guiaTracos.raridades[0].chance, '47,4%');
@@ -97,6 +117,8 @@ test('HTTP: link do /site → cookie → compra → saldo', async () => {
 });
 
 test('front: sem HTML montado como texto nem atributo style (CSP)', () => {
-  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-  assert.ok(!/innerHTML|insertAdjacentHTML|cssText|setAttribute\(\s*['"]style/.test(app.replace(/\/\/.*$/gm, '')));
+  for (const arquivo of ['app.js', 'intro.js']) {
+    const app = readFileSync(new URL(`../public/${arquivo}`, import.meta.url), 'utf8');
+    assert.ok(!/innerHTML|insertAdjacentHTML|cssText|setAttribute\(\s*['"]style/.test(app.replace(/\/\/.*$/gm, '')), arquivo);
+  }
 });

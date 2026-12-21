@@ -46,7 +46,7 @@ function arvore(meta, nos) {
   return { ...meta, nos: prontos };
 }
 
-export const ARVORES = [
+const ARVORES_BASE = [
   arvore({ id: 'ki_control', nome: 'Ki Control' }, [
     com('Só abre para quem recebeu o ensinamento Ki Control de Karin, Mr. Popo ou Kami-sama.', raiz('despertar_do_ki', 'Despertar do Ki')),
     sentir('sentir_ki', 'Sentir o Ki', '🔎', 5, ['despertar_do_ki'], 'C', 15, 3, 2, 3, { esquivaPct: 10 }),
@@ -254,6 +254,12 @@ export const ARVORES = [
     tecnica('golpe_maligno', 'Golpe Maligno', '👹', 12, ['punhos_demoniacos', 'granada_da_zona_infernal', 'regeneracao_demoniaca'], { dano: 28, fisico: true, recarga: 2 }),
   ]),
 ];
+
+/** Cada árvore bebe de UM atributo: pontos postos nele rendem pontos para gastar nas árvores dele. Mestres e Ki Control têm o seu; as de raça seguem a raça. */
+const ATRIBUTO_DO_MESTRE = { ki_control: 'reserva_ki', tartaruga: 'reserva_ki', kami_sama: 'reserva_ki', karin: 'velocidade', popo: 'vitalidade', garca: 'tecnica' };
+const ATRIBUTO_DA_RACA = { humano: 'tecnica', saiyajin: 'forca', namekusejin: 'vitalidade', arcosiano: 'velocidade' };
+export const atributoDaArvore = (a) => ATRIBUTO_DO_MESTRE[a.id] ?? (a.variante === 'artista_marcial' ? 'forca' : ATRIBUTO_DA_RACA[a.raca]);
+export const ARVORES = ARVORES_BASE.map((a) => ({ ...a, atributo: atributoDaArvore(a) }));
 
 export const REGISTRO = Object.fromEntries(ARVORES.map((a) => [a.id, a]));
 /** Todos os nós por id (ids são únicos entre as árvores; um teste trava). */

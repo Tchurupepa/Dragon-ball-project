@@ -8,13 +8,13 @@ import {
   COOKIE, cookieSessao, criarSessao, criarState, criarUsados, lerCookies, lerSessao, stateValido, usarLink,
 } from './auth.js';
 import { siteConfig } from './config.js';
-import { ErroDeSite, comprar, estado } from './service.js';
+import { ErroDeSite, comprar, estado, subirAtributo } from './service.js';
 import { simular } from './simulador.js';
 import { ErroDeTema, trocarTema } from '../rpg/temas.js';
 import { guardarAvatar } from '../rpg/avatar.js';
 
 const PUBLIC_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'public');
-const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const TIPOS = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp4': 'video/mp4' };
 const LIMITE_CORPO = 4096;
 
 // Cabeçalhos de TODA resposta: nada em cache, sem sniffing, sem iframe, scripts só do próprio site (sem inline).
@@ -49,11 +49,23 @@ export function createWebServer({ db, env = process.env, fetchImpl = fetch, agor
   const usados = criarUsados();
   const sessaoDe = (req) => lerSessao(lerCookies(req.headers.cookie)[COOKIE], cfg.segredo, agora());
 
-  async function estatico(res, caminho) {
+  async function estatico(req, res, caminho) {
     const rel = caminho === '/' ? '/index.html' : caminho;
     const arquivo = path.resolve(PUBLIC_DIR, `.${rel}`);
     if (!arquivo.startsWith(PUBLIC_DIR + path.sep) || !TIPOS[path.extname(arquivo)]) return json(res, 404, { erro: 'Não encontrado.' });
-    try { return responder(res, 200, await readFile(arquivo), TIPOS[path.extname(arquivo)]); } catch { return json(res, 404, { erro: 'Não encontrado.' }); }
+    let dados;
+    try { dados = await readFile(arquivo); } catch { return json(res, 404, { erro: 'Não encontrado.' }); }
+    const tipo = TIPOS[path.extname(arquivo)];
+    // Vídeo precisa de Range (o navegador pede pedaços e volta ao início no loop); o resto sai inteiro como antes
+    const faixa = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+    if (faixa && tipo.startsWith('video/')) {
+      const total = dados.length;
+      const ini = faixa[1] === '' ? Math.max(0, total - Number(faixa[2])) : Number(faixa[1]);
+      const fim = faixa[1] === '' || faixa[2] === '' ? total - 1 : Math.min(Number(faixa[2]), total - 1);
+      if (!(ini <= fim) || ini >= total) return responder(res, 416, '', tipo, { 'Content-Range': `bytes */${total}` });
+      return responder(res, 206, dados.subarray(ini, fim + 1), tipo, { 'Content-Range': `bytes ${ini}-${fim}/${total}`, 'Accept-Ranges': 'bytes' });
+    }
+    return responder(res, 200, dados, tipo, tipo.startsWith('video/') ? { 'Accept-Ranges': 'bytes' } : {});
   }
 
   async function oauthCallback(req, res, url) {
@@ -123,6 +135,18 @@ export function createWebServer({ db, env = process.env, fetchImpl = fetch, agor
             throw e;
           }
         }
+        if (pathname === '/api/attr') {
+          const id = sessaoDe(req);
+          if (!id) return json(res, 401, { ok: false, erro: 'Entre pelo Discord primeiro.' });
+          try {
+            const { atributo } = await lerCorpo(req);
+            const recibo = subirAtributo(db, id, String(atributo));
+            return json(res, 200, { ok: true, recibo, state: estado(db, id) });
+          } catch (e) {
+            if (e instanceof ErroDeSite) return json(res, 400, { ok: false, erro: e.message });
+            throw e;
+          }
+        }
         if (pathname === '/api/theme') {
           const id = sessaoDe(req);
           if (!id) return json(res, 401, { ok: false, erro: 'Entre pelo Discord primeiro.' });
@@ -148,7 +172,7 @@ export function createWebServer({ db, env = process.env, fetchImpl = fetch, agor
         return json(res, 404, { ok: false, erro: 'Não encontrado.' });
       }
 
-      if (req.method === 'GET') return await estatico(res, pathname);
+      if (req.method === 'GET') return await estatico(req, res, pathname);
       return json(res, 405, { erro: 'Método não permitido.' });
     } catch (e) {
       console.error('[site]', e); // nunca vaze stack para o navegador

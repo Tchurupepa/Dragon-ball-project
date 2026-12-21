@@ -34,7 +34,7 @@ test('Zenkai no banco: só para quem comprou, credita uma vez e respeita a recar
   confirmarFicha(db, '1');
   const luta = { vida: 5, vidaMax: 100, pontosDoTreino: 4, agora: 100 * DIA };
   assert.equal(aplicarZenkai(db, '1', luta), 0, 'sem a passiva');
-  db.prepare("INSERT INTO skill_owned VALUES ('1', 'saiyajin', 'zenkai', 2, 0)").run();
+  db.prepare("INSERT INTO skill_owned VALUES ('1', 'saiyajin', 'zenkai', 2, 0, 0)").run();
   const antes = getFicha(db, '1').pontos;
   assert.equal(aplicarZenkai(db, '1', luta), 2);
   assert.equal(aplicarZenkai(db, '1', { ...luta, agora: 101 * DIA }), 0);

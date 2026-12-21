@@ -5,8 +5,18 @@
   const $ = (id) => document.getElementById(id);
   const app = $('app');
   const SVG = 'http://www.w3.org/2000/svg';
-  // medidas do palco (px): cartão e passo entre colunas/linhas
-  const TILE = 72, LARG = 96, ALT = 106, PASSO_X = 120, PASSO_Y = 146;
+  // medidas do palco (px): recalculadas a cada desenho por medir(arvore), para os nós crescerem e as colunas ocuparem a largura da tela
+  const M = { tile: 88, larg: 118, alt: 134, passoX: 150, passoY: 192, gut: 64, padTop: 14, offX: 0, largura: 0, altura: 0 };
+  function medir(arv) {
+    const disp = Math.max(300, Math.min(1208, window.innerWidth - 48) - (window.innerWidth > 900 ? 336 : 0) - 44);
+    const cols = arv.colunas;
+    M.passoY = M.alt + 58;
+    M.passoX = cols > 1 ? Math.min(300, Math.max(M.larg + 24, (disp - M.gut - M.larg) / (cols - 1))) : M.larg + 24;
+    const natural = M.gut + (cols - 1) * M.passoX + M.larg;
+    M.largura = Math.max(natural, disp);
+    M.offX = (M.largura - natural) / 2;
+    M.altura = M.padTop * 2 + (arv.linhas - 1) * M.passoY + M.alt;
+  }
 
   let estado = null;
   let arvoreAberta = null; // o hash decide a seção e a árvore (#arvores/punhos); dá para mandar o link
@@ -54,6 +64,7 @@
     LOCKED: [['rect', { x: 3.5, y: 7, width: 9, height: 6.5, rx: 1.5 }], ['path', { d: 'M5.5 7V5.5a2.5 2.5 0 015 0V7' }]],
     ERRO: [['path', { d: 'M4 4l8 8M12 4l-8 8' }]],
     SETA: [['path', { d: 'M4 6l4 4 4-4' }]],
+    MAPA: [['path', { d: 'M2 4l4-1.5 4 1.5 4-1.5v9.5l-4 1.5-4-1.5-4 1.5z' }], ['path', { d: 'M6 2.5V12M10 4v9.5' }]],
     RAMO: [['path', { d: 'M4 2.5v11M4 6c0 3 8 1 8 5M4 6c0-1.5 5-1.5 5-4' }]],
     PESSOA: [['circle', { cx: 8, cy: 5.5, r: 2.5 }], ['path', { d: 'M3 13.5c0-3 2.2-4.5 5-4.5s5 1.5 5 4.5' }]],
     ESCUDO: [['path', { d: 'M8 2l5 2v4c0 3-2.2 5-5 6-2.8-1-5-3-5-6V4z' }]],
@@ -75,72 +86,99 @@
   // No cartão de detalhe o tipo vem por extenso (no palco o cartão é pequeno e mostra só o rank).
   const TIPOS = { chave: 'Ensinamento', reacao: 'Reação', sentir: 'Sentir', doar: 'Doar', carregar: 'Carregar', elevar: 'Elevar', cura: 'Cura', forma: 'Transformação', criacao: 'Fora de luta' };
   const tipoLongo = (no) => (TIPOS[no.tipo] ? `${TIPOS[no.tipo]} · ${tipoDe(no)}` : tipoDe(no));
-  const posX = (no) => no.col * PASSO_X;
-  const posY = (no) => no.row * PASSO_Y;
+  const posX = (no) => M.gut + M.offX + no.col * M.passoX;
+  const posY = (no) => M.padTop + no.row * M.passoY;
 
   /**
    * Os galhos: reto na mesma coluna; senão cotovelo ortogonal com a dobra meia linha acima do filho.
    * Galho que pula linhas e passaria POR BAIXO de um cartão sai de lado, pelo corredor entre as colunas (nunca atravessa um nó).
+   * Estados: `on` (os dois lados comprados: laranja aceso), `prox` (pai comprado e filho disponível: tracejado correndo) e o resto apagado.
    */
   function galhos(arv, porId) {
-    const g = svg('svg', { class: 'galhos', width: (arv.colunas - 1) * PASSO_X + LARG, height: (arv.linhas - 1) * PASSO_Y + ALT, 'aria-hidden': 'true' });
+    const g = svg('svg', { class: 'galhos', width: M.largura, height: M.altura, 'aria-hidden': 'true' });
     const ponta = (id, cor) => {
       const m = svg('marker', { id, viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 7, markerHeight: 7, orient: 'auto' });
       m.append(svg('path', { d: 'M0 0L10 5L0 10z', fill: cor }));
       return m;
     };
     const defs = svg('defs');
-    defs.append(ponta(`seta-${arv.id}`, '#8aa4bd'), ponta(`seta-on-${arv.id}`, '#4fe0cf'));
+    defs.append(ponta(`seta-${arv.id}`, '#8aa4bd'), ponta(`seta-on-${arv.id}`, '#ffa63a'), ponta(`seta-prox-${arv.id}`, '#4fe0cf'));
     g.append(defs);
-    const folga = (PASSO_Y - ALT) / 2;
+    const folga = (M.passoY - M.alt) / 2;
     for (const [de, para] of arv.arestas) {
       const p = porId[de];
       const c = porId[para];
-      const x1 = posX(p) + LARG / 2;
-      const y1 = posY(p) + ALT;
-      const x2 = posX(c) + LARG / 2;
+      const x1 = posX(p) + M.larg / 2;
+      const y1 = posY(p) + M.alt;
+      const x2 = posX(c) + M.larg / 2;
       const y2 = posY(c);
       const meio = y2 - folga;
       const entre = arv.nos.filter((n) => n.row > p.row && n.row < c.row);
-      const bate = (x) => entre.some((n) => Math.abs(posX(n) + LARG / 2 - x) < LARG / 2 + 2);
+      const bate = (x) => entre.some((n) => Math.abs(posX(n) + M.larg / 2 - x) < M.larg / 2 + 2);
       let d = x1 === x2 ? `M ${x1} ${y1} V ${y2}` : `M ${x1} ${y1} V ${meio} H ${x2} V ${y2}`;
       if (c.row - p.row > 1 && bate(x1)) {
         const lado = x2 >= x1 ? 1 : -1;
-        const corredor = [lado, -lado].map((s) => x1 + s * (LARG / 2 + (PASSO_X - LARG) / 2)).find((x) => !bate(x));
+        const corredor = [lado, -lado].map((s) => x1 + s * (M.larg / 2 + (M.passoX - M.larg) / 2)).find((x) => !bate(x));
         if (corredor !== undefined) d = `M ${x1} ${y1} V ${y1 + folga} H ${corredor} V ${meio} H ${x2} V ${y2}`;
       }
-      const on = p.status === 'OWNED' && c.status === 'OWNED';
-      g.append(svg('path', { d, class: `galho${on ? ' on' : ''}`, 'marker-end': `url(#seta${on ? '-on' : ''}-${arv.id})` }));
+      const estado = p.status === 'OWNED' && c.status === 'OWNED' ? 'on' : p.status === 'OWNED' && c.status === 'BUYABLE' ? 'prox' : '';
+      g.append(svg('path', { d, class: `galho${estado ? ` ${estado}` : ''}`, 'marker-end': `url(#seta${estado ? `-${estado}` : ''}-${arv.id})` }));
     }
     return g;
   }
 
-  /** Duas letras para o ícone do nó: iniciais das duas primeiras palavras que importam. */
-  const sigla = (nome) => {
-    const p = nome.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter((w) => w.length > 2 || /^\d+$/.test(w));
-    return ((p[0]?.[0] ?? nome[0]) + (p[1]?.[0] ?? p[0]?.[1] ?? '')).toUpperCase();
+  // Símbolos dos nós (viewBox 24, só traço): um por tipo, até existir arte própria em /img/nos/<id>.png
+  const GLIFOS = {
+    tecnica: [['circle', { cx: 12, cy: 12, r: 4 }], ['path', { d: 'M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3' }]],
+    passiva: [['path', { d: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z' }]],
+    buff: [['path', { d: 'M12 19V6M6 11l6-6 6 6M7 21h10' }]],
+    raiz: [['circle', { cx: 12, cy: 12, r: 8.5 }], ['path', { d: 'M12 7.5l1.3 3 3.2.3-2.4 2.1.7 3.1-2.8-1.7-2.8 1.7.7-3.1-2.4-2.1 3.2-.3z' }]],
+    chave: [['circle', { cx: 8, cy: 8, r: 3.5 }], ['path', { d: 'M10.5 10.5L20 20M16.5 16.5l2-2M19 19l2-2' }]],
+    reacao: [['path', { d: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z' }], ['path', { d: 'M13 7l-3.5 6h3L11 17l4-6h-3z' }]],
+    sentir: [['path', { d: 'M2 12c3-6 7-7 10-7s7 1 10 7c-3 6-7 7-10 7s-7-1-10-7z' }], ['circle', { cx: 12, cy: 12, r: 3 }]],
+    doar: [['circle', { cx: 8, cy: 12, r: 5 }], ['path', { d: 'M14 12h7M18 9l3 3-3 3' }]],
+    carregar: [['path', { d: 'M13 2L5 14h6l-1 8 9-13h-6z' }]],
+    elevar: [['path', { d: 'M6 12l6-6 6 6M6 19l6-6 6 6' }]],
+    cura: [['path', { d: 'M12 21l-7-8C2 9 5 4 9 5c1.5.4 2.5 1.4 3 2.5C12.500 6.400 13.500 5.400 15 5c4-1 7 4 4 8z' }]],
+    forma: [['path', { d: 'M12 3c1 4 6 6 6 11 0 4-3 7-6 7s-6-3-6-7c0-3 2-4.500 3-7 1 1 2 1 2-1 0-1 .500-2 1-3z' }]],
+    criacao: [['path', { d: 'M4 11l8-7 8 7v9H4zM10 20v-6h4v6' }]],
   };
+  function glifo(tipo) {
+    const s = svg('svg', { class: 'glifo', viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    for (const [tag, attrs] of GLIFOS[tipo] ?? GLIFOS.tecnica) s.append(svg(tag, attrs));
+    return s;
+  }
+  // Arte própria do nó: /img/nos/<id>.png, se existir (lembra quem não tem para não pedir de novo a cada desenho)
+  const comArteNo = new Set(), semArteNo = new Set();
+  function arteDoNo(ico, id) {
+    if (semArteNo.has(id)) return;
+    const img = el('img', { class: 'arte-no', src: `/img/nos/${id}.png`, alt: '', width: M.tile, height: M.tile });
+    if (comArteNo.has(id)) ico.classList.add('com-arte');
+    img.addEventListener('load', () => { comArteNo.add(id); ico.classList.add('com-arte'); });
+    img.addEventListener('error', () => { semArteNo.add(id); img.remove(); });
+    ico.append(img);
+  }
 
-  /** Nó como ícone quadrado (cor pelo tipo), contador "x/1" no canto e o nome embaixo; o detalhe completo abre ao clicar. */
+  /** Nó como ícone quadrado (cor pelo tipo, símbolo ou arte dentro), contador "x/1" no canto e o nome embaixo; o detalhe completo abre ao clicar. */
   function noDoPalco(arv, no, escolhido) {
     const comprado = no.status === 'OWNED';
+    const ico = el('span', { class: 'ico' },
+      glifo(no.tipo),
+      comprado ? null : el('span', { class: 'custo-no', title: `${no.pontos} ponto(s)` }, String(no.pontos)),
+      el('span', { class: 'cont' }, el('b', {}, comprado ? '1' : '0'), el('i', {}, '1')));
+    arteDoNo(ico, no.id);
     const b = el('button', {
       type: 'button', class: `no t-${no.tipo} ${no.status.toLowerCase()}${no.id === escolhido ? ' escolhido' : ''}`, 'data-no': no.id,
       'aria-pressed': String(no.id === escolhido), 'aria-label': `${no.nome}, ${ROTULO_STATUS[no.status]}`, title: [no.nome, ...no.motivos].join(' · '),
       onclick: () => { selecionado[arv.id] = no.id; render(true); },
-    },
-    el('span', { class: 'ico' },
-      el('span', { class: 'sigla' }, sigla(no.nome)),
-      comprado ? null : el('span', { class: 'custo-no', title: `${no.pontos} ponto(s)` }, String(no.pontos)),
-      el('span', { class: 'cont' }, el('b', {}, comprado ? '1' : '0'), el('i', {}, '1'))),
-    el('span', { class: 'nome' }, no.nome));
+    }, ico, el('span', { class: 'nome' }, no.nome));
     b.style.left = `${posX(no)}px`;
     b.style.top = `${posY(no)}px`;
-    b.style.width = `${LARG}px`;
-    b.style.height = `${ALT}px`;
+    b.style.width = `${M.larg}px`;
+    b.style.height = `${M.alt}px`;
+    b.style.setProperty('--tile', `${M.tile}px`);
     return b;
   }
-
   async function comprar(arvore, no, botao) {
     botao.disabled = true;
     const r = await api('/api/buy', { arvore, no: no.id });
@@ -168,14 +206,15 @@
   // ---- Seções do site (a barra principal) -------------------------------------------------------------------------
   const SECOES = [['inicio', 'Início'], ['perfil', 'Perfil'], ['inventario', 'Inventário'], ['arvores', 'Árvores'], ['guias', 'Guias'], ['historia', 'História'], ['recarga', 'Recarga'], ['simulador', 'Simulador']];
   let secao = 'inicio';
+  let vendoMapa = false; // #arvores (sem árvore no hash) mostra o mapa do mundo; #arvores/<id> abre a árvore
   /** #perfil, #arvores, #arvores/punhos ... e o link antigo #punhos (abre a árvore direto). */
   function lerHash() {
     const [a, b] = decodeURIComponent(location.hash.slice(1)).split('/');
-    if (SECOES.some(([id]) => id === a)) { secao = a; if (a === 'arvores' && b) arvoreAberta = b; }
-    else if (a) { secao = 'arvores'; arvoreAberta = a; }
+    if (SECOES.some(([id]) => id === a)) { secao = a; if (a === 'arvores') { vendoMapa = !b; if (b) arvoreAberta = b; } }
+    else if (a) { secao = 'arvores'; arvoreAberta = a; vendoMapa = false; }
   }
   const irSecao = (id) => {
-    const novo = `#${id === 'arvores' && arvoreAberta ? `arvores/${arvoreAberta}` : id}`;
+    const novo = `#${id}`;
     if (location.hash === novo) { secao = id; render(true); } else location.hash = novo;
   };
   const estrela = () => el('span', { class: 'estrela', title: 'A sua' }, icone('ESTRELA'));
@@ -188,6 +227,7 @@
     lista.hidden = true;
     const ir = (arvore, no) => {
       arvoreAberta = arvore.id;
+      vendoMapa = false;
       if (no) selecionado[arvore.id] = no.id;
       secao = 'arvores';
       lista.hidden = true; campo.value = '';
@@ -251,10 +291,11 @@
           el('button', { class: 'botao-forte', type: 'button', onclick: () => irSecao('perfil') }, 'Abrir meu perfil', seta))));
   }
 
-  let abaPerfil = 'resumo';
+  let abaPerfil = 'carta';
+  let cartaVirada = false; // a carta do perfil está mostrando o verso
   const aptAbertas = new Set(); // atributos com a seta aberta (as aptidões à mostra)
   let aptAjuda = null; // "atributo:SIGLA" da aptidão cujo "?" está aberto
-  const ABAS_PERFIL = [['resumo', 'Resumo'], ['atributos', 'Atributos'], ['progresso', 'Progresso'], ['aparencia', 'Aparência'], ['historia', 'História']];
+  const ABAS_PERFIL = [['carta', 'Carta'], ['atributos', 'Atributos'], ['conquistas', 'Conquistas'], ['aparencia', 'Aparência']];
 
   async function escolherTema(tema) {
     const r = await api('/api/theme', { tema });
@@ -272,18 +313,329 @@
       el('span', { class: 'suave' }, t.resumo))))));
   }
 
-  /** Poder de luta: estimativa simples (nível, atributos e árvores valem 10 cada), mostrada com a conta aberta na aba Progresso. */
+  /** Poder de luta: estimativa simples (nível, atributos e árvores valem 10 cada), mostrado no banner do perfil e no pé da carta. */
   function poderDe(c) {
     const partes = [['Nível', c.nivel * 10], ['Atributos', c.atributos.reduce((s, a) => s + a.valor, 0) * 10], ['Árvores', c.gasto * 10]];
     return { total: partes.reduce((s, [, v]) => s + v, 0), partes };
   }
+  /** A conta do poder de luta, para a dica ao passar o mouse: "Estimativa: Nível 70 + Atributos 20 + Árvores 30 = 120". */
+  const dicaDoPoder = (poder) => `Estimativa: ${poder.partes.map(([nome, v]) => `${nome} ${v}`).join(' + ')} = ${poder.total} (nível, atributos e pontos gastos nas árvores valem 10 cada)`;
 
+  /** Radar de poder: a caixa e a tela do Radar do Dragão com o pentágono dos 5 atributos dentro.
+   *  Escala: o raio vai de RAIO_ZERO (valor 0) a 1 (o maior entre 5 e o maior atributo), assim os pontos baixos não se amontoam no centro. */
+  function radarDe(atributos) {
+    const N = atributos.length, CX = 150, CY = 190, TELA = 104, R = 83, RAIO_ZERO = 0.3, escala = Math.max(5, ...atributos.map((a) => a.valor));
+    const fracao = (v) => RAIO_ZERO + (1 - RAIO_ZERO) * (v / escala);
+    const ponto = (i, f, raio = R) => { const ang = -Math.PI / 2 + (i * 2 * Math.PI) / N; return [CX + Math.cos(ang) * raio * f, CY + Math.sin(ang) * raio * f]; };
+    const poligono = (f) => atributos.map((_, i) => ponto(i, typeof f === 'function' ? f(i) : f).map((n) => n.toFixed(1)).join(',')).join(' ');
+    const s = svg('svg', { class: 'radar', viewBox: '-70 -34 440 384', role: 'img', 'aria-label': `Radar de atributos: ${atributos.map((a) => `${a.nome} ${a.valor}`).join(', ')}` });
+    const defs = svg('defs');
+    const prata = svg('linearGradient', { id: 'radar-prata', x1: 0, y1: 0, x2: 1, y2: 1 });
+    for (const [o, c] of [[0, '#f4f6f8'], [0.55, '#b9c0c7'], [1, '#8b939b']]) prata.append(svg('stop', { offset: o, 'stop-color': c }));
+    const tela = svg('radialGradient', { id: 'radar-tela', cx: '50%', cy: '45%', r: '60%' });
+    for (const [o, c] of [[0, '#2fd45f'], [1, '#0f8d34']]) tela.append(svg('stop', { offset: o, 'stop-color': c }));
+    const recorte = svg('clipPath', { id: 'radar-recorte' }); recorte.append(svg('circle', { cx: CX, cy: CY, r: TELA }));
+    defs.append(prata, tela, recorte); s.append(defs);
+    // moldura: botão, pescoço e a caixa prateada
+    s.append(svg('rect', { class: 'radar-aco', x: 137, y: 40, width: 26, height: 30 }));
+    s.append(svg('rect', { class: 'radar-aco', x: 122, y: 8, width: 56, height: 38, rx: 18 }));
+    s.append(svg('circle', { class: 'radar-aco', cx: CX, cy: CY, r: 132 }));
+    s.append(svg('circle', { class: 'radar-aro', cx: CX, cy: CY, r: 112 }));
+    s.append(svg('path', { class: 'radar-brilho', d: 'M58 150 A100 100 0 0 1 120 82' }));
+    // tela verde com a grade preta
+    s.append(svg('circle', { class: 'radar-tela', cx: CX, cy: CY, r: TELA }));
+    const grade = svg('g', { 'clip-path': 'url(#radar-recorte)' });
+    for (let d = -100; d <= 100; d += 22) { grade.append(svg('line', { class: 'radar-grade', x1: CX + d, y1: CY - TELA - 2, x2: CX + d, y2: CY + TELA + 2 })); grade.append(svg('line', { class: 'radar-grade', x1: CX - TELA - 2, y1: CY + d, x2: CX + TELA + 2, y2: CY + d })); }
+    s.append(grade, svg('circle', { class: 'radar-borda', cx: CX, cy: CY, r: TELA }));
+    // pentágono: o primeiro anel é o "zero", os outros dividem o resto em quatro
+    for (const k of [0, 0.25, 0.5, 0.75, 1]) s.append(svg('polygon', { class: `radar-anel${k === 0 ? ' zero' : ''}`, points: poligono(RAIO_ZERO + (1 - RAIO_ZERO) * k) }));
+    atributos.forEach((_, i) => { const [x, y] = ponto(i, 1); s.append(svg('line', { class: 'radar-eixo', x1: CX, y1: CY, x2: x.toFixed(1), y2: y.toFixed(1) })); });
+    s.append(svg('polygon', { class: 'radar-area', points: poligono((i) => fracao(atributos[i].valor)) }));
+    atributos.forEach((a, i) => {
+      const [px, py] = ponto(i, fracao(a.valor));
+      s.append(svg('circle', { class: 'radar-esfera', cx: px.toFixed(1), cy: py.toFixed(1), r: 5.5 }));
+      // nome e valor ficam fora da moldura, em volta; o de cima vai acima do botão
+      const [x, y] = i === 0 ? [CX, -2] : ponto(i, 1, 146);
+      const ancora = i === 0 || Math.abs(x - CX) < 6 ? 'middle' : x > CX ? 'start' : 'end';
+      const nome = svg('text', { class: 'radar-nome', x: x.toFixed(1), y: (i === 0 ? y - 22 : y - 3).toFixed(1), 'text-anchor': ancora }); nome.textContent = a.nome;
+      const val = svg('text', { class: 'radar-valor', x: x.toFixed(1), y: (i === 0 ? y - 2 : y + 17).toFixed(1), 'text-anchor': ancora }); val.textContent = String(a.valor);
+      s.append(nome, val);
+    });
+    return s;
+  }
+  /** Carta colecionável: a ficha como uma carta de dois lados. A moldura segue a raridade da variante; a carta inclina com o ponteiro e vira ao clicar. */
+  function visaoCarta(c, poder) {
+    const rar = (c.varianteRaridade ?? 'Comum').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const classe = ['comum', 'rara', 'epica', 'lendaria'].includes(rar) ? rar : 'comum';
+    const retrato = el('img', { src: `/img/racas/${c.racaId}.png`, alt: '', width: 300, height: 300 });
+    retrato.addEventListener('error', () => retrato.remove());
+    const arte = el('div', { class: 'carta-arte' }, el('img', { class: 'carta-esfera', src: ESFERA, alt: '', width: 120, height: 120 }), retrato,
+      el('span', { class: 'carta-faixa' }, [c.raca, c.variante].filter(Boolean).join(' · ')));
+    const stat = (nome, valor, cls) => el('div', { class: `carta-stat ${cls}` }, el('small', {}, nome), el('strong', {}, String(valor)));
+    const frente = el('article', { class: `carta r-${classe}`, 'aria-label': `Carta de ${c.nome}` },
+      el('div', { class: 'carta-brilho', 'aria-hidden': 'true' }),
+      el('header', { class: 'carta-topo' }, el('h2', {}, c.nome), el('span', { class: 'carta-nivel' }, el('small', {}, 'Nv'), el('strong', {}, String(c.nivel)))),
+      arte,
+      el('p', { class: 'carta-tipo' }, el('span', {}, c.grau), el('span', { class: 'carta-raridade' }, c.varianteRaridade ?? 'Comum')),
+      el('div', { class: 'carta-stats' }, stat('Vida', c.vidaMax, 'vida'), stat('Ki', c.kiMax, 'ki'), stat('Fôlego', c.folegoMax, 'folego')),
+      el('ul', { class: 'carta-atributos' }, c.atributos.map((a) => el('li', { title: a.nome }, el('small', {}, a.sigla), el('strong', {}, String(a.valor))))),
+      el('div', { class: 'carta-traco' }, c.talento ? [el('strong', {}, c.talento.nome), el('span', {}, c.talento.resumo)] : el('span', {}, 'Sem traço.')),
+      el('footer', { class: 'carta-pe' }, el('span', {}, `${c.idade} anos`), el('span', { class: 'carta-poder', title: dicaDoPoder(poder), tabindex: 0 }, icone('RAIO'), poder.total.toLocaleString('pt-BR'))));
+    const verso = el('article', { class: `carta carta-verso r-${classe}`, 'aria-label': `Verso da carta de ${c.nome}` },
+      el('header', { class: 'carta-topo' }, el('h2', {}, c.nome), el('span', { class: 'carta-raridade' }, c.varianteRaridade ?? 'Comum')),
+      el('div', { class: 'carta-bloco carta-bloco-historia' }, el('h3', { class: 'rotulo-caps' }, 'História'), el('p', { class: 'carta-historia' }, c.historia || 'Sem história escrita.')),
+      el('footer', { class: 'carta-selo' }, el('img', { src: ESFERA, alt: '', width: 36, height: 36 }), el('span', {}, `${c.raca} · ${c.grau}`)));    const par = el('div', { class: `carta-par${cartaVirada ? ' virada' : ''}` }, frente, verso);
+    const botao = el('button', { type: 'button', class: 'carta-virar', 'aria-pressed': String(cartaVirada) }, cartaVirada ? 'Ver a frente' : 'Ver o verso');
+    const virar = () => { cartaVirada = !cartaVirada; par.classList.toggle('virada', cartaVirada); botao.setAttribute('aria-pressed', String(cartaVirada)); botao.textContent = cartaVirada ? 'Ver a frente' : 'Ver o verso'; };
+    botao.addEventListener('click', virar);
+    par.addEventListener('dblclick', virar);
+    par.addEventListener('pointermove', (e) => {
+      const r = par.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height;
+      par.style.setProperty('--ry', `${((x - 0.5) * 14).toFixed(1)}deg`); par.style.setProperty('--rx', `${((0.5 - y) * 14).toFixed(1)}deg`);
+      par.style.setProperty('--mx', `${(x * 100).toFixed(0)}%`); par.style.setProperty('--my', `${(y * 100).toFixed(0)}%`);
+    });
+    par.addEventListener('pointerleave', () => { for (const v of ['--rx', '--ry']) par.style.setProperty(v, '0deg'); });
+    return el('section', { class: 'cartao carta-palco' }, par, botao,
+      el('p', { class: 'suave pequeno carta-nota' }, 'A moldura segue a raridade da sua variante: Comum, Rara, Épica ou Lendária. Passe o mouse (ou o dedo) para inclinar e use o botão para virar.'));
+  }
+
+  const tempoRel = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} d`; };
+  const meta = (titulo, texto, pct) => { const cheia = el('span', { class: 'meta-cheia' }); cheia.style.width = `${Math.max(0, Math.min(100, pct))}%`; return el('li', { class: 'meta' }, el('div', { class: 'meta-topo' }, el('strong', {}, titulo), el('span', { class: 'suave' }, texto)), el('span', { class: 'meta-barra' }, cheia)); };
+
+  /** Linha de metas: o que falta para o próximo nível, o próximo grau e a conquista mais perto de sair. */
+  function visaoMetas(c) {
+    const nivel = c.xpProximo ? [`Nível ${c.nivel + 1}`, `faltam ${Math.max(0, c.xpProximo - c.xp)} XP`, (c.xp / c.xpProximo) * 100] : ['Nível máximo', 'você chegou lá', 100];
+    const g = c.proximoGrau;
+    const grau = g ? [`Grau ${g.nome}`, g.auto ? `nível ${g.nivel} (faltam ${Math.max(0, g.nivel - c.nivel)})` : `nível ${g.nivel} + aprovação da staff`, Math.min(100, (c.nivel / g.nivel) * 100)] : ['Último grau', 'você está no topo', 100];
+    const falta = c.conquistas.filter((x) => !x.feita).sort((a, b) => b.atual / b.meta - a.atual / a.meta)[0];
+    const conq = falta ? [falta.nome, `${falta.atual}/${falta.meta}`, (falta.atual / falta.meta) * 100] : ['Todas as conquistas', 'completas', 100];
+    return el('section', { class: 'cartao' }, el('h2', { class: 'rotulo-caps grande' }, 'Próximas metas'),
+      el('ul', { class: 'metas' }, meta('Próximo nível: ' + nivel[0], nivel[1], nivel[2]), meta('Próximo grau: ' + grau[0].replace('Grau ', ''), grau[1], grau[2]), meta('Conquista mais perto: ' + conq[0], conq[1], conq[2])));
+  }
+
+  // ---- Conquistas: a estante de troféus ----
+  const CONQ_CHAVE = 'dbz.conquistasVistas';
+  let conqAberta = false;
+  /** Quais conquistas feitas o jogador já viu (só neste navegador). Na primeira visita tudo conta como visto; depois, o que sair novo ganha o selo "Nova". */
+  function conquistasVistas(c) {
+    const feitas = c.conquistas.filter((x) => x.feita).map((x) => x.id);
+    try {
+      const bruto = localStorage.getItem(CONQ_CHAVE);
+      if (bruto === null) { localStorage.setItem(CONQ_CHAVE, JSON.stringify(feitas)); return new Set(feitas); }
+      return new Set(JSON.parse(bruto));
+    } catch { return new Set(feitas); }
+  }
+  function marcarVista(id) {
+    try { const v = new Set(JSON.parse(localStorage.getItem(CONQ_CHAVE) ?? '[]')); v.add(id); localStorage.setItem(CONQ_CHAVE, JSON.stringify([...v])); } catch { /* sem armazenamento: o selo some só na tela */ }
+  }
+  // Material (para o selo do painel) e a imagem de cada conquista, recortada da folha de itens em public/img/trofeus/<arquivo>.png
+  const MATERIAIS = {
+    bronze: { nome: 'Bronze' }, prata: { nome: 'Prata' }, ouro: { nome: 'Ouro' }, diamante: { nome: 'Diamante' },
+  };
+  const TROFEUS = {
+    primeiro_sangue: ['luva', 'bronze'], veterano: ['cinturao', 'prata'], lenda_do_ringue: ['taca', 'ouro'], quem_foge: ['tenis', 'bronze'],
+    primeiro_passo: ['pergaminho', 'bronze'], estudante: ['livro', 'prata'], mestre_de_arvore: ['mapa', 'ouro'],
+    aprendiz: ['bronze', 'bronze'], guerreiro: ['prata', 'prata'], elite: ['ouro', 'ouro'],
+    sorte_de_lenda: ['cristal', 'diamante'], traco_raro: ['moeda', 'ouro'],
+  };
+  /** O objeto da conquista. Bloqueada (ou nova, ainda não revelada): a mesma imagem como silhueta escura (CSS .bloqueado). */
+  function figuraDe(x, pre = false) {
+    if (x.id === 'esfera_dragao') return el('div', { class: 'figura' }, esferaDe('lendaria'));
+    const arquivo = (TROFEUS[x.id] ?? ['moeda'])[0];
+    return el('div', { class: 'figura' }, el('img', { class: `obj${x.feita && !pre ? '' : ' bloqueado'}`, src: `/img/trofeus/${arquivo}.png`, alt: '', draggable: 'false' }));
+  }
+  /** As conquistas mais difíceis (meta maior) ficam um pouco maiores. */
+  const escalaDe = (meta) => 0.8 + 0.55 * (Math.log10(Math.max(1, meta)) / Math.log10(50));
+  const materialDe = (x) => MATERIAIS[(TROFEUS[x.id] ?? ['', 'bronze'])[1]];  const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+  const CACOS = ['0 0, 55% 0, 40% 45%, 0 38%', '55% 0, 100% 0, 100% 30%, 40% 45%', '0 38%, 40% 45%, 30% 100%, 0 100%', '40% 45%, 100% 30%, 100% 75%, 62% 70%', '40% 45%, 62% 70%, 55% 100%, 30% 100%', '62% 70%, 100% 75%, 100% 100%, 55% 100%'];
+  const particulas = (alvo, n, raio) => { // faíscas douradas saindo do centro
+    for (let k = 0; k < n; k++) {
+      const f = el('span', { class: 'faisca', 'aria-hidden': 'true' }); alvo.append(f);
+      const ang = (k / n) * Math.PI * 2 + Math.random(), d = raio * (0.6 + Math.random() * 0.7);
+      f.animate([{ transform: 'translate(-50%, -50%) scale(1)', opacity: 1 }, { transform: `translate(calc(-50% + ${Math.cos(ang) * d}px), calc(-50% + ${Math.sin(ang) * d}px)) scale(.2)`, opacity: 0 }], { duration: 800 + Math.random() * 400, easing: 'cubic-bezier(.2,.7,.3,1)' }).finished.then(() => f.remove(), () => f.remove());
+    }
+  };
+  /** A animação de desbloqueio: raio de luz, o vidro quebra, faíscas douradas e o troféu girando. */
+  async function tocarDesbloqueio(botao, x) {
+    const palco = botao.querySelector('.palco'); const vidro = palco.querySelector('.vidro'); // (a cena da casa não usa vidro; a quebra só toca se existir)
+    const img = palco.querySelector('.obj'); const fig = palco.querySelector('.figura');
+    const fim = () => {
+      botao.classList.remove('nova', 'pre'); botao.querySelector('.nova-selo')?.remove(); marcarVista(x.id);
+      const prat = botao.closest('.prateleira');
+      if (prat && !prat.querySelector('.trofeu:not(.feita), .trofeu.pre')) prat.classList.add('completa');
+    };
+    if (reduzMovimento()) { img.classList.remove('bloqueado'); vidro?.remove(); fim(); return; }
+    const raio = el('span', { class: 'raio', 'aria-hidden': 'true' }); palco.append(raio);
+    raio.animate([{ opacity: 0, transform: 'scaleX(.2)' }, { opacity: 1, transform: 'scaleX(1)', offset: 0.35 }, { opacity: 0, transform: 'scaleX(1.7)' }], { duration: 950, easing: 'ease-out' }).finished.then(() => raio.remove(), () => raio.remove());
+    await esperar(380);
+    if (vidro) vidro.classList.add('quebrando');
+    for (const poly of (vidro ? CACOS : [])) {
+      const c = el('span', { class: 'caco' }); c.style.clipPath = `polygon(${poly})`; vidro.append(c);
+      const dx = (Math.random() - 0.5) * 120, dy = 40 + Math.random() * 90, rot = (Math.random() - 0.5) * 200;
+      c.animate([{ transform: 'translate(0,0) rotate(0)', opacity: 1 }, { transform: `translate(${dx}px, ${dy}px) rotate(${rot}deg)`, opacity: 0 }], { duration: 900, easing: 'cubic-bezier(.4,0,.8,.6)', fill: 'forwards' });
+    }
+    particulas(palco, 18, 80);
+    img.classList.remove('bloqueado');
+    img.animate([{ filter: 'brightness(.15) saturate(0)', opacity: 0.75 }, { filter: 'none', opacity: 1 }], { duration: 800, easing: 'ease-out' });
+    fig.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(360deg)' }], { duration: 1100, easing: 'cubic-bezier(.3,.7,.3,1)' });
+    await esperar(950);
+    vidro?.remove(); fim();
+  }
+  /** Inspecionar: o fundo escurece, o troféu vem para o centro e gira em 3D com o mouse; ao lado, os dados da conquista. */
+  function inspecionar(origem, x) {
+    if (conqAberta) return;
+    conqAberta = true;
+    const rect = origem.getBoundingClientRect();
+    const estreito = window.innerWidth < 640;
+    const W = Math.min(780, window.innerWidth * 0.94), H = estreito ? Math.min(600, window.innerHeight * 0.9) : 440;
+    const pct = x.feita ? 100 : Math.round((x.atual / x.meta) * 100);
+    const cheia = el('span', { class: 'meta-cheia' }); cheia.style.width = `${pct}%`;
+    const giro = el('div', { class: 'giro' }, figuraDe(x));
+    const painel = el('article', { class: `insp${x.feita ? ' feita' : ''}`, 'aria-label': x.nome },
+      el('div', { class: 'insp-palco' }, giro, el('span', { class: 'pedestal grande', 'aria-hidden': 'true' })),
+      el('div', { class: 'insp-info' },
+        el('span', { class: 'selo' }, `${materialDe(x).nome} · ${x.feita ? 'Conquistada' : 'Em andamento'}`),
+        el('h3', {}, x.nome), el('p', {}, x.descricao),
+        el('div', { class: 'conq-prog' }, el('span', { class: 'meta-barra' }, cheia), el('small', {}, x.feita ? `${x.meta} de ${x.meta} · missão cumprida!` : `${x.atual} de ${x.meta} · faltam ${x.meta - x.atual}`))));
+    const voo = el('div', { class: 'carta-voo sala-voo' }, painel);
+    voo.style.width = `${W}px`; voo.style.height = `${H}px`;
+    const escuro = el('div', { class: 'lift-escuro' });
+    const voltar = el('button', { type: 'button', class: 'lift-voltar' }, 'Voltar à sala');
+    document.body.append(escuro, voo, voltar);
+    travarRolagem(true);
+    origem.classList.add('descolada');
+    requestAnimationFrame(() => escuro.classList.add('on'));
+    const tx = (window.innerWidth - W) / 2, ty = (window.innerHeight - H) / 2;
+    const ini = `translate(${rect.left + rect.width / 2 - W * 0.12}px, ${rect.top}px) scale(.24)`;
+    const dur = reduzMovimento() ? 1 : 750;
+    voo.animate([
+      { transform: ini, opacity: 0, offset: 0 },
+      { transform: `translate(${tx}px, ${ty - 30}px) scale(1.04)`, opacity: 1, offset: 0.62 },
+      { transform: `translate(${tx}px, ${ty}px) scale(1)`, opacity: 1, offset: 1 },
+    ], { duration: dur, easing: 'cubic-bezier(.25,.8,.3,1)', fill: 'forwards' });
+    if (!reduzMovimento()) giro.animate([{ transform: 'rotateY(-300deg)' }, { transform: 'rotateY(0deg)' }], { duration: dur + 200, easing: 'cubic-bezier(.2,.8,.3,1)' });
+    const mexe = (e) => { // o mouse gira o troféu em torno do centro da tela
+      const nx = (e.clientX / window.innerWidth - 0.5) * 2, ny = (e.clientY / window.innerHeight - 0.5) * 2;
+      giro.style.setProperty('--ry', `${(nx * 34).toFixed(1)}deg`); giro.style.setProperty('--rx', `${(-ny * 22).toFixed(1)}deg`);
+    };
+    document.addEventListener('pointermove', mexe);
+    let fechando = false;
+    const fechar = async () => {
+      if (fechando) return; fechando = true;
+      document.removeEventListener('keydown', teclas); document.removeEventListener('pointermove', mexe);
+      escuro.classList.remove('on'); voltar.classList.add('some');
+      const vai = voo.animate([{ transform: `translate(${tx}px, ${ty}px) scale(1)`, opacity: 1 }, { transform: ini, opacity: 0 }], { duration: reduzMovimento() ? 1 : 520, easing: 'cubic-bezier(.5,0,.25,1)', fill: 'forwards' });
+      await vai.finished.catch(() => {});
+      origem.classList.remove('descolada');
+      escuro.remove(); voo.remove(); voltar.remove();
+      travarRolagem(false); conqAberta = false;
+    };
+    const teclas = (e) => { if (e.key === 'Escape') fechar(); };
+    document.addEventListener('keydown', teclas);
+    escuro.addEventListener('click', fechar); voltar.addEventListener('click', fechar);
+  }
+  /** Números que sobem até o valor final (o scouter). */
+  function contar(no, alvo, digitos, sufixo = '') {
+    const fmt = (v) => String(v).padStart(digitos, '0') + sufixo;
+    if (reduzMovimento() || alvo === 0) { no.textContent = fmt(alvo); return; }
+    const ini = performance.now();
+    const passo = (agora) => { const k = Math.min(1, (agora - ini) / 1300); no.textContent = fmt(Math.round(alvo * (1 - (1 - k) ** 3))); if (k < 1) requestAnimationFrame(passo); };
+    requestAnimationFrame(passo);
+  }
+  function scouter(feitas, total) {
+    const num = el('b', { class: 'sc-num' }, '00'), pct = el('span', { class: 'sc-pct' }, '0%');
+    contar(num, feitas, 2); contar(pct, Math.round((feitas / total) * 100), 1, '%');
+    return el('div', { class: 'scouter', role: 'img', 'aria-label': `${feitas} de ${total} conquistas` }, el('span', { class: 'sc-haste', 'aria-hidden': 'true' }),
+      el('div', { class: 'sc-lente', 'aria-hidden': 'true' }, el('small', {}, 'Conquistas'), el('div', { class: 'sc-linha' }, num, el('span', { class: 'sc-total' }, `/${String(total).padStart(2, '0')}`), pct)));
+  }
+
+  // A estante da imagem (public/img/sala.jpg, 16:9): onde cada conquista fica. [x do centro em %, y do tampo da prateleira em %, tamanho: 'nicho' para os dois nichos]
+  const SALA = {
+    primeiro_sangue: [41, 26.8], veterano: [50, 26.8], quem_foge: [59, 26.8], // 1ª prateleira: Combate, distribuído na largura
+    primeiro_passo: [41, 36.8], estudante: [50, 36.8], mestre_de_arvore: [59, 36.8], // 2ª: Habilidades
+    aprendiz: [39.5, 46.6], sorte_de_lenda: [60.5, 46.6], // 3ª: Nível à esquerda, Sorte à direita (a redoma tapa o meio)
+    guerreiro: [39.5, 56.8], traco_raro: [60.5, 56.8], // 4ª: igual
+    lenda_do_ringue: [26.3, 38.5, 'nicho'], elite: [74.3, 38.5, 'nicho'], // os dois nichos iluminados: as duas conquistas mais difíceis
+  };
+  // Um nome por categoria, numa plaquinha de metal escovado na borda da prateleira: [nome, lado, y do tampo]
+  const PLACAS_SALA = [['Combate', 'e', 26.8], ['Habilidades', 'e', 36.8], ['Nível', 'e', 46.6], ['Sorte', 'd', 46.6]];
+  const REDOMA = { x: 50.3, y: 52.9 }; // centro da esfera dentro da redoma do pedestal
+  /** A peça central: a esfera do dragão de 4 estrelas dentro da redoma. Enche de brilho de baixo para cima com o total de conquistas; a 100% brilha forte com partículas. */
+  function esferaDaRedoma(feitas, total, aoClicar) {
+    const pct = total ? Math.round((feitas / total) * 100) : 0;
+    const viva = el('span', { class: 'redoma-viva' }, esferaDe('lendaria'));
+    viva.style.clipPath = `inset(${100 - pct}% 0 0 0)`;
+    const halo = el('span', { class: 'redoma-halo', 'aria-hidden': 'true' }); halo.style.opacity = String((0.12 + 0.88 * (pct / 100)).toFixed(2));
+    const b = el('button', { type: 'button', class: `redoma${pct === 100 ? ' cheia' : ''}`, onclick: (e) => aoClicar(e.currentTarget), 'aria-label': `Esfera do Dragão de 4 Estrelas: ${feitas} de ${total} conquistas (${pct}%). Abrir detalhes`, 'data-nome': `Esfera do Dragão · ${pct}%` },
+      halo, el('span', { class: 'redoma-apagada' }, esferaDe('lendaria')), viva);
+    if (pct === 100) for (let k = 0; k < 12; k++) {
+      const f = el('span', { class: 'redoma-faisca', 'aria-hidden': 'true' });
+      f.style.setProperty('--fx', `${(Math.random() - 0.5) * 110}%`); f.style.setProperty('--fy', `${-30 - Math.random() * 90}%`);
+      f.style.animationDelay = `${-Math.random() * 3}s`; f.style.animationDuration = `${2 + Math.random() * 1.8}s`; b.append(f);
+    }
+    b.style.left = `${REDOMA.x}%`; b.style.top = `${REDOMA.y}%`;
+    return b;
+  }
+
+  function visaoConquistas(c) {
+    const feitas = c.conquistas.filter((x) => x.feita).length;
+    const vistas = conquistasVistas(c);
+    const novas = [];
+    const trofeu = (x) => {
+      const nova = x.feita && !vistas.has(x.id);
+      const b = el('button', {
+        type: 'button', class: `trofeu${x.feita ? ' feita' : ''}${nova ? ' nova pre' : ''}`, onclick: (e) => inspecionar(e.currentTarget, x), 'data-nome': x.nome,
+        'aria-label': `${x.nome}, ${materialDe(x).nome}: ${x.feita ? 'conquistada' : `${x.atual} de ${x.meta}`}. Abrir detalhes`,
+      }, el('div', { class: 'palco' }, figuraDe(x, nova)), el('span', { class: 'sombra-chao', 'aria-hidden': 'true' }),
+      x.feita ? null : el('span', { class: 'prog-tag' }, `${x.atual}/${x.meta}`), nova ? el('span', { class: 'nova-selo' }, 'Nova') : null);
+      const rank = (escalaDe(x.meta) - 0.8) / 0.55; // 0 (meta pequena) a 1 (meta grande)
+      b.style.setProperty('--s', (3.3 * (0.92 + 0.16 * rank)).toFixed(2));
+      b.style.setProperty('--atraso', `${(Math.random() * 7).toFixed(1)}s`);
+      if (nova) novas.push([b, x]);
+      return b;
+    };
+    const naEstante = [], extras = [];
+    for (const x of c.conquistas) {
+      const t = trofeu(x); const lugar = SALA[x.id];
+      if (lugar) { t.style.left = `${lugar[0]}%`; t.style.top = `${lugar[1]}%`; if (lugar[2] === 'nicho') { t.style.setProperty('--s', '4.8'); t.style.setProperty('--larg', '1'); } naEstante.push(t); } else { t.classList.add('solto'); extras.push(t); }
+    }
+    const placas = PLACAS_SALA.map(([nome, lado, y]) => {
+      const p = el('span', { class: `placa-escovada ${lado}` }, nome); p.style.top = `calc(${y}% + .18cqw)`; return p;
+    });
+    const cena = el('div', { class: 'cena' }, placas, naEstante, esferaDaRedoma(feitas, c.conquistas.length, (origem) => inspecionar(origem, {
+      id: 'esfera_dragao', nome: 'Esfera do Dragão de 4 Estrelas', descricao: 'Fica na redoma do pedestal e se enche de brilho conforme você completa as conquistas. A 100%, ela brilha forte.',
+      atual: feitas, meta: c.conquistas.length, feita: feitas === c.conquistas.length })));
+    const janela = el('div', { class: 'sala-janela' }, cena);
+    if (novas.length) { // a animação de desbloqueio toca quando o troféu novo aparece na tela
+      const obs = new IntersectionObserver((itens) => {
+        for (const i of itens) {
+          if (!i.isIntersecting) continue;
+          const par = novas.find(([b]) => b === i.target); if (!par) continue;
+          obs.unobserve(i.target); setTimeout(() => tocarDesbloqueio(par[0], par[1]), 500 + novas.indexOf(par) * 1600);
+        }
+      }, { threshold: 0.7 });
+      novas.forEach(([b]) => obs.observe(b));
+    }
+    return el('section', { class: 'cartao' }, el('div', { class: 'cartao-topo' }, el('h2', { class: 'rotulo-caps grande' }, 'Sala de troféus'), scouter(feitas, c.conquistas.length)),
+      janela, extras.length ? el('div', { class: 'sala-extras' }, extras) : null);
+  }
+  const RESULTADO = { vitoria: ['Vitória', 'ganhou'], derrota: ['Derrota', 'perdeu'], fuga: ['Fuga', 'fugiu'] };
+  function visaoHistorico(c) {
+    const { vitorias, derrotas, fugas } = c.lutas;
+    return el('section', { class: 'cartao' }, el('h2', { class: 'rotulo-caps grande' }, 'Últimas lutas'),
+      el('p', { class: 'suave pequeno' }, `${vitorias} vitória(s) · ${derrotas} derrota(s) · ${fugas} fuga(s)`),
+      c.historico.length
+        ? el('ul', { class: 'historico' }, c.historico.map((l) => el('li', { class: `luta ${RESULTADO[l.resultado][1]}` },
+          el('span', { class: 'luta-emoji', 'aria-hidden': 'true' }, l.emoji),
+          el('div', {}, el('strong', {}, `${RESULTADO[l.resultado][0]} contra ${l.inimigo}`), el('small', { class: 'suave' }, `${l.rodadas} rodada(s) · ${tempoRel(l.em)}`)),
+          el('span', { class: 'luta-xp' }, l.xp ? `+${l.xp} XP` : '—'))))
+        : el('p', { class: 'suave' }, 'Nenhuma luta registrada ainda. As próximas aparecem aqui.'));
+  }
   function visaoPerfil(c) {
     const faltam = Math.max(0, c.xpProximo - c.xp);
     const pct = c.xpProximo ? Math.min(100, Math.round((c.xp / c.xpProximo) * 100)) : 0;
     const barra = (cls = '') => { const cheia = el('span', { class: 'xp-cheia' }); cheia.style.width = `${pct}%`; return el('div', { class: `xp-barra grossa ${cls}`, role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': c.xpProximo, 'aria-valuenow': c.xp, 'aria-label': 'Experiência' }, cheia); };
     const poder = poderDe(c);
-    const maiorParte = Math.max(1, ...poder.partes.map(([, v]) => v));
     const celula = (rotulo, valor, cls = '') => el('div', { class: `celula ${cls}` }, el('small', {}, rotulo), el('strong', {}, valor));
     const linha = (chave, rotulo, valor, extra = null) => el('li', { class: 'linha-info-icone' }, el('span', { class: 'icone-redondo' }, icone(chave)),
       el('div', {}, el('small', {}, rotulo), el('strong', {}, valor, extra)));
@@ -304,21 +656,16 @@
           el('div', { class: 'perfil-xp' },
             el('div', { class: 'linha-xp' }, el('span', { class: 'rotulo-caps' }, 'Experiência'), el('span', { class: 'xp-texto' }, `${c.xp} / ${c.xpProximo}`)),
             barra(), el('p', {}, `Faltam ${faltam} de XP para o nível ${c.nivel + 1}.`))),
-        el('div', { class: 'banner-poder' }, icone('RAIO'), el('div', {}, el('small', {}, 'Poder de luta'), el('strong', {}, poder.total.toLocaleString('pt-BR'))))));
+        el('div', { class: 'banner-poder', title: dicaDoPoder(poder), tabindex: 0 }, icone('RAIO'), el('div', {}, el('small', {}, 'Poder de luta'), el('strong', {}, poder.total.toLocaleString('pt-BR'))))));
 
-    const resumo = el('div', { class: 'duas-colunas' },
-      el('section', { class: 'cartao' },
-        el('ul', { class: 'lista-icones' },
-          linha('PESSOA', 'Raça', c.raca), c.variante ? linha('RAMO', 'Variante', c.variante, c.varianteRaridade ? el('span', { class: 'selo' }, c.varianteRaridade) : null) : null, linha('ESCUDO', 'Grau', c.grau),
-          c.talento ? linha('RAIO', 'Traço', c.talento.nome, el('span', { class: 'selo' }, c.talento.raridade)) : null)),
-      el('div', { class: 'coluna' },
-        el('section', { class: 'cartao' }, el('h2', { class: 'rotulo-caps grande' }, 'Traço'),
-          c.talento ? [el('p', { class: 'talento-nome' }, c.talento.nome, el('span', { class: 'selo' }, c.talento.raridade)), el('p', { class: 'suave' }, c.talento.resumo)] : el('p', { class: 'suave' }, 'Sem traço.')),
-        el('section', { class: 'cartao' }, el('h2', { class: 'rotulo-caps grande' }, 'Para fazer agora'),
-          c.pontos > 0
-            ? el('button', { class: 'aviso-acao', type: 'button', onclick: () => irSecao('arvores') }, el('strong', {}, `${c.pontos} ponto(s) livre(s)`), el('span', {}, 'Gaste nas árvores para ficar mais forte.'))
-            : el('p', { class: 'suave' }, 'Nada pendente. Os pontos novos chegam quando você sobe de nível.'))));
-
+    const cartaAba = el('div', { class: 'carta-aba' },
+      el('div', { class: 'duas-colunas' }, visaoCarta(c, poder),
+        el('div', { class: 'coluna' }, visaoMetas(c),
+          el('section', { class: 'cartao' }, el('h2', { class: 'rotulo-caps grande' }, 'Para fazer agora'),
+            c.pontos > 0
+              ? el('button', { class: 'aviso-acao', type: 'button', onclick: () => irSecao('arvores') }, el('strong', {}, `${c.pontos} ponto(s) livre(s)`), el('span', {}, 'Gaste nas árvores para ficar mais forte.'))
+              : el('p', { class: 'suave' }, 'Nada pendente. Os pontos novos chegam quando você sobe de nível.')),
+          visaoHistorico(c))));
     const maior = Math.max(10, ...c.atributos.map((a) => a.valor));
     const segmentos = (valor) => el('span', { class: 'segs', 'aria-hidden': 'true' }, Array.from({ length: maior }, (_, i) => el('span', { class: `seg${i < valor ? ' on' : ''}` })));
     const alternar = (id) => { if (aptAbertas.has(id)) { aptAbertas.delete(id); aptAjuda = null; } else aptAbertas.add(id); render(true); };
@@ -357,15 +704,7 @@
           el('ul', { class: 'status' }, g.linhas.map((l) => el('li', {}, el('div', { class: 'status-topo' }, el('span', {}, l.nome), el('strong', {}, l.valor)),
             l.fontes.length ? el('small', { class: 'suave' }, l.fontes.join(' · ') + (l.teto ? ` · ${l.teto}` : '')) : (l.teto ? el('small', { class: 'suave' }, l.teto) : null))))))));
 
-    const progresso = el('div', { class: 'duas-colunas' },
-      el('section', { class: 'cartao' }, el('h2', { class: 'rotulo-caps grande' }, 'Experiência'), barra(), el('p', { class: 'suave' }, `${c.xp} de ${c.xpProximo} XP. Faltam ${faltam} para o nível ${c.nivel + 1}.`),
-        el('p', { class: 'suave' }, `${c.pontos} ponto(s) livre(s) · ${c.gasto} gasto(s) nas árvores.`)),
-      el('section', { class: 'cartao' }, el('div', { class: 'cartao-topo' }, el('h2', { class: 'rotulo-caps grande' }, 'Poder de luta'), el('strong', { class: 'poder-total' }, poder.total.toLocaleString('pt-BR'))),
-        el('ul', { class: 'partes' }, poder.partes.map(([nome, v]) => { const f = el('span', { class: 'parte-cheia' }); f.style.width = `${Math.round((v / maiorParte) * 100)}%`; return el('li', {}, el('span', {}, nome), el('span', { class: 'parte-barra' }, f), el('strong', {}, String(v))); })),
-        el('p', { class: 'suave pequeno' }, 'Estimativa: nível, atributos e pontos gastos valem 10 cada.')));
-
-    const historia = el('section', { class: 'cartao' }, el('h2', { class: 'rotulo-caps grande' }, 'História'), el('p', { class: 'historia' }, c.historia || 'Sem história escrita.'));
-    const painel = { resumo, atributos, progresso, aparencia: visaoAparencia(c), historia }[abaPerfil] ?? resumo;
+    const painel = abaPerfil === 'conquistas' ? el('div', { class: 'carta-aba' }, visaoConquistas(c)) : ({ carta: cartaAba, atributos, aparencia: visaoAparencia(c) }[abaPerfil] ?? cartaAba);
 
     return el('section', { class: 'perfil' }, banner,
       el('div', { class: 'celulas' }, celula('Vida', String(c.vidaMax), 'vida'), celula('Ki', String(c.kiMax), 'ki'), celula('Fôlego', String(c.folegoMax), 'folego'), celula('Pontos livres', String(c.pontos), 'livres'), celula('Pontos gastos', String(c.gasto))),
@@ -387,39 +726,229 @@
         : el('p', { class: 'suave vazio' }, 'Sua mochila está vazia. Os itens que você ganhar no servidor aparecem aqui.'));
   }
 
-  /** Guia "Traços": índice à esquerda (acompanha a rolagem) e, à direita, uma tabela Traço/Efeito por raridade. */
-  let guiaObs = null;
+  // ---- Guia "Traços": cada raridade é uma esfera do dragão (1 estrela = Comum ... 6 = Secreta) e cada traço uma cartinha ----
+  const ESTRELAS_DE = { comum: 1, rara: 2, epica: 3, lendaria: 4, mitica: 5, secreta: 6 };
+  const POS_ESTRELAS = { 1: [[24, 24]], 2: [[16, 24], [32, 24]], 3: [[24, 15], [16, 31], [32, 31]], 4: [[16, 16], [32, 16], [16, 32], [32, 32]], 5: [[16, 15], [32, 15], [24, 24], [16, 33], [32, 33]], 6: [[16, 14], [32, 14], [16, 24], [32, 24], [16, 34], [32, 34]] };
+  const estrelaPath = (cx, cy, R) => Array.from({ length: 10 }, (_, i) => {
+    const ang = -Math.PI / 2 + (i * Math.PI) / 5; const rad = i % 2 ? R * 0.45 : R;
+    return `${i ? 'L' : 'M'}${(cx + Math.cos(ang) * rad).toFixed(1)} ${(cy + Math.sin(ang) * rad).toFixed(1)}`;
+  }).join('') + 'Z';
+  /** A esfera do dragão com tantas estrelas quanto a raridade; o aro leva a cor da raridade. */
+  function esferaDe(rar, tamanho = '') {
+    const n = ESTRELAS_DE[rar] ?? 1;
+    const s = svg('svg', { class: `esfera-traco r-${rar}${tamanho ? ` ${tamanho}` : ''}`, viewBox: '0 0 48 48', 'aria-hidden': 'true' });
+    s.append(svg('circle', { class: 'et-aro', cx: 24, cy: 24, r: 23 }), svg('circle', { class: 'et-bola', cx: 24, cy: 24, r: 20 }), svg('ellipse', { class: 'et-brilho', cx: 16, cy: 13, rx: 7, ry: 3.6 }));
+    for (const [x, y] of POS_ESTRELAS[n]) s.append(svg('path', { class: 'et-estrela', d: estrelaPath(x, y, n === 1 ? 8.5 : n <= 3 ? 5.6 : 4.4) }));
+    return s;
+  }
+  let abaTraco = null; // capítulo (raridade) aberto no álbum; null = o do seu traço
+  let albumOcupado = false; // uma folha virando ou uma carta levantada: o álbum não aceita outro clique
+  const PITY_CAMPO = { epica: 'semEpica', lendaria: 'semLendaria', mitica: 'semMitica', secreta: 'semSecreta' };
+  const C_ANEL = 2 * Math.PI * 46;
+  const PAGINA_TAMANHO = 6; // figurinhas por página (3 x 2)
+  const HOLO = { comum: 0.12, rara: 0.2, epica: 0.32, lendaria: 0.42, mitica: 0.52, secreta: 0.4 }; // força do brilho da carta levantada, por raridade
+  /** O anel de pity em volta da esfera: enche conforme os sorteios seguidos sem a raridade (ou uma melhor). */
+  function anelDePity(sem, meta) {
+    const s = svg('svg', { class: 'anel-pity', viewBox: '0 0 100 100', 'aria-hidden': 'true' });
+    s.append(svg('circle', { class: 'ap-fundo', cx: 50, cy: 50, r: 46 }));
+    if (sem > 0) s.append(svg('circle', { class: 'ap-feito', cx: 50, cy: 50, r: 46, 'stroke-dasharray': `${(C_ANEL * Math.min(1, sem / meta)).toFixed(1)} ${C_ANEL.toFixed(1)}` }));
+    return s;
+  }
+  /** Inclina a carta com o ponteiro e leva o brilho junto (as mesmas variáveis da carta do perfil). */
+  function inclinavel(no) {
+    no.addEventListener('pointermove', (e) => {
+      const r = no.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height;
+      no.style.setProperty('--ry', `${((x - 0.5) * 16).toFixed(1)}deg`); no.style.setProperty('--rx', `${((0.5 - y) * 16).toFixed(1)}deg`);
+      no.style.setProperty('--mx', `${(x * 100).toFixed(0)}%`); no.style.setProperty('--my', `${(y * 100).toFixed(0)}%`);
+    });
+    no.addEventListener('pointerleave', () => { no.style.setProperty('--rx', '0deg'); no.style.setProperty('--ry', '0deg'); });
+    return no;
+  }
+  const reduzMovimento = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const travarRolagem = (travar) => {
+    const h = document.documentElement;
+    h.style.setProperty('--sb', `${window.innerWidth - h.clientWidth}px`);
+    h.classList.toggle('travado', travar);
+  };
+
+  /**
+   * O álbum de figurinhas: um livro de duas páginas. Cada raridade é um capítulo (uma dupla de páginas).
+   * As abas e as setas viram a folha em 3D pela lombada; clicar numa figurinha deita o álbum e levanta a carta no centro da tela.
+   */
   function visaoGuias() {
-    guiaObs?.disconnect();
     const g = estado.guiaTracos;
-    const rotulo = (r) => (r.chance ? `${r.nome} · ${r.chance}` : `${r.nome} · fora do sorteio`);
-    const tabela = (r) => el('table', { class: 'tabela-tracos' },
-      el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Traço'), el('th', { scope: 'col' }, 'Efeito'))),
-      el('tbody', {}, r.tracos.map((t) => el('tr', {}, el('th', { scope: 'row' }, t.nome), el('td', {}, t.efeito)))));
-    const blocos = [
-      el('section', { class: 'guia-bloco', 'data-g': 'como-sai' }, el('h2', { class: 'titulo-dragao' }, 'Como sai'),
-        el('p', { class: 'suave' }, `O traço é sorteado pela raridade. Na criação da ficha você tem 3 giros para sortear de novo. O pity da conta garante a raridade depois de uma sequência de sorteios sem ela (ou sem uma melhor): ${[['Épico', g.pity.epica], ['Lendário', g.pity.lendaria], ['Mítico', g.pity.mitica], ['Secreto', g.pity.secreta]].map(([n, v]) => `${n} em ${v}`).join(', ')}. Os traços Secretos aparecem aqui só pelo nome: o efeito você descobre ao tirar um.`)),
-      ...g.raridades.map((r) => el('section', { class: `guia-bloco r-${r.id}`, 'data-g': r.id },
-        el('h2', { class: 'titulo-dragao' }, r.chance ? `${r.nome} • ${r.chance}` : `${r.nome} • fora do sorteio`), tabela(r))),
-    ];
-    const itens = [['como-sai', 'Como sai'], ...g.raridades.map((r) => [r.id, rotulo(r)])];
-    const botoes = itens.map(([id, nome], i) => el('button', {
-      type: 'button', class: `guia-item r-${id}${i === 0 ? ' ativo' : ''}`, 'data-g': id,
-      onclick: () => blocos[i].scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }),
-    }, el('span', { class: 'ponto', 'aria-hidden': 'true' }), nome));
-    setTimeout(() => {
-      guiaObs = new IntersectionObserver((vistos) => {
-        for (const v of vistos) if (v.isIntersecting) for (const b of botoes) b.classList.toggle('ativo', b.dataset.g === v.target.dataset.g);
-      }, { rootMargin: '-15% 0px -75% 0px' });
-      for (const b of blocos) guiaObs.observe(b);
-    }, 0);
-    return el('section', { class: 'guia' }, el('nav', { class: 'guia-indice', 'aria-label': 'Neste guia' }, botoes), el('div', { class: 'guia-corpo' }, el('h1', { class: 'guia-titulo' }, 'Guia · Traços'), blocos));
+    const rars = g.raridades;
+    const n = rars.length;
+    const idxMeu = rars.findIndex((r) => r.id === g.meu.raridade);
+    const pityDe = (id) => (PITY_CAMPO[id] ? { sem: g.meu.pity[PITY_CAMPO[id]] ?? 0, meta: g.pity[id] } : null);
+    const base = {}; let acumulado = 0;
+    for (const r of rars) { base[r.id] = acumulado; acumulado += r.tracos.length; } // numeração do álbum inteiro: Nº 01 ... Nº 45
+    const estreito = () => window.innerWidth < 900;
+    let atual = Math.max(0, rars.findIndex((r) => r.id === (abaTraco ?? g.meu.raridade)));
+
+    // A carta inteira de um traço (a que levanta do álbum). Secreta vem virada (o efeito só sai do servidor para quem tirou).
+    const cartaDeTraco = (r, x, destaque = false) => {
+      const meu = x.id === g.meu.id;
+      const virada = r.id === 'secreta' && !meu;
+      const efeito = meu && estado.char.talento ? estado.char.talento.resumo : x.efeito;
+      return inclinavel(el('article', { class: `traco-carta r-${r.id}${meu ? ' meu' : ''}${virada ? ' virada' : ''}${destaque ? ' destaque' : ''}`, 'aria-label': `${x.nome}, traço ${r.nome}` },
+        el('div', { class: 'tc-brilho', 'aria-hidden': 'true' }),
+        el('header', { class: 'tc-topo' }, el('span', { class: 'tc-rar' }, r.nome), meu ? el('span', { class: 'selo tc-meu' }, 'Seu traço') : null),
+        el('div', { class: 'tc-arte' }, virada ? el('span', { class: 'tc-interroga', 'aria-hidden': 'true' }, '?') : esferaDe(r.id, 'gg')),
+        el('h3', { class: 'tc-nome' }, x.nome),
+        el('p', { class: 'tc-efeito' }, virada ? '???' : efeito),
+        el('footer', { class: 'tc-pe' }, x.chance ? el('small', {}, `${x.chance} por sorteio`) : null)));
+    };
+
+    // ---- A carta levantada: o álbum deita, a carta sobe do lugar dela até o centro e fica de frente para o jogador ----
+    let levantada = null;
+    function levantar(origem, r, x) {
+      if (albumOcupado) return;
+      albumOcupado = true;
+      const rect = origem.getBoundingClientRect();
+      const W = Math.min(300, window.innerWidth * 0.8), H = Math.min(W * 1.5, window.innerHeight * 0.78), Wf = H / 1.5 < W ? H / 1.5 : W;
+      const voo = el('div', { class: 'carta-voo' }, cartaDeTraco(r, x, true));
+      voo.style.width = `${Wf}px`; voo.style.height = `${H}px`; voo.style.setProperty('--holo', String(HOLO[r.id] ?? 0.3));
+      const escuro = el('div', { class: 'lift-escuro' });
+      const voltar = el('button', { type: 'button', class: 'lift-voltar' }, 'Voltar ao álbum');
+      document.body.append(escuro, voo, voltar);
+      travarRolagem(true);
+      const area = document.querySelector('.livro-area');
+      area?.classList.add('deitado');
+      origem.classList.add('descolada');
+      requestAnimationFrame(() => escuro.classList.add('on'));
+      const tx = (window.innerWidth - Wf) / 2, ty = (window.innerHeight - H) / 2;
+      const ini = `translate(${rect.left}px, ${rect.top}px) scale(${rect.width / Wf}, ${rect.height / H})`;
+      const dur = reduzMovimento() ? 1 : 800;
+      const sobe = voo.animate([
+        { transform: ini, offset: 0 },
+        { transform: `translate(${(rect.left + tx) / 2}px, ${ty - 70}px) scale(1.12)`, offset: 0.62 },
+        { transform: `translate(${tx}px, ${ty}px) scale(1)`, offset: 1 },
+      ], { duration: dur, easing: 'cubic-bezier(.25,.8,.3,1)', fill: 'forwards' });
+      let fechando = false;
+      const fechar = async () => {
+        if (fechando) return; fechando = true;
+        document.removeEventListener('keydown', teclas);
+        escuro.classList.remove('on'); area?.classList.remove('deitado');
+        voltar.classList.add('some');
+        const vai = voo.animate([{ transform: `translate(${tx}px, ${ty}px) scale(1)` }, { transform: ini }], { duration: reduzMovimento() ? 1 : 650, easing: 'cubic-bezier(.5,0,.25,1)', fill: 'forwards' });
+        await vai.finished.catch(() => {});
+        origem.classList.remove('descolada');
+        escuro.remove(); voo.remove(); voltar.remove();
+        travarRolagem(false);
+        levantada = null; albumOcupado = false;
+      };
+      const teclas = (e) => { if (e.key === 'Escape') fechar(); };
+      document.addEventListener('keydown', teclas);
+      escuro.addEventListener('click', fechar); voltar.addEventListener('click', fechar);
+      levantada = { fechar, sobe };
+    }
+
+    // ---- As páginas ----
+    const slotDe = (r, x, i) => {
+      const meu = x.id === g.meu.id;
+      const num = String(base[r.id] + i + 1).padStart(2, '0');
+      const b = el('button', {
+        type: 'button', class: `slot r-${r.id} ${meu ? 'tem' : 'falta'}`,
+        'aria-label': meu ? `Abrir a carta ${x.nome}` : `Figurinha ${num} que falta: ${x.nome}. Abrir a carta`,
+        onclick: (e) => levantar(e.currentTarget, r, x),
+      },
+      meu ? el('span', { class: 'figurinha' }, esferaDe(r.id, 'f'), el('b', {}, x.nome))
+        : el('span', { class: 'vazio' }, el('span', { class: 'vazio-num' }, `Nº ${num}`), el('span', { class: 'vazio-interroga', 'aria-hidden': 'true' }, '?')),
+      meu ? el('span', { class: 'slot-nome' }, `Nº ${num}`) : el('span', { class: 'slot-nome' }, x.nome));
+      return b;
+    };
+    const cabecalho = (r, ri) => el('header', { class: 'cap-topo' }, esferaDe(r.id, 'f'),
+      el('div', {}, el('span', { class: 'cap-num' }, `Capítulo ${['I', 'II', 'III', 'IV', 'V', 'VI'][ri] ?? ri + 1}`), el('h2', { class: 'cap-titulo' }, r.nome),
+        el('span', { class: 'cap-sub' }, `${r.chance ? `${r.chance} dos sorteios` : 'fora do sorteio'} · ${r.tracos.length} traços`)));
+    const grade = (r, de, ate) => el('div', { class: 'slots' }, r.tracos.slice(de, ate).map((x, k) => slotDe(r, x, de + k)));
+    const sobre = (r) => {
+      const pit = pityDe(r.id);
+      const falta = pit ? Math.max(1, pit.meta - pit.sem) : null;
+      return el('div', { class: 'sobre' }, el('div', { class: 'sobre-esfera' }, pit ? anelDePity(pit.sem, pit.meta) : null, esferaDe(r.id, 'gg')),
+        el('h3', {}, r.nome), el('p', {}, r.chance ? `Sai em ${r.chance} dos sorteios.` : 'Fora do sorteio.'),
+        el('p', { class: 'sobre-pity' }, pit ? (falta === 1 ? 'Pity: o próximo sorteio já sai com ela.' : `Pity: garantida em ${falta} sorteios.`) : 'Sem pity: só sai por sorte.'),
+        rars.indexOf(r) === idxMeu ? el('span', { class: 'selo atual-selo' }, 'Você está aqui') : null);
+    };
+    const paginaEsq = (r, ri) => el('section', { class: `pagina esq r-${r.id}` }, cabecalho(r, ri), grade(r, 0, PAGINA_TAMANHO), el('footer', { class: 'pg-num' }, String(ri * 2 + 1)));
+    const paginaDir = (r, ri) => el('section', { class: `pagina dir r-${r.id}` },
+      r.tracos.length > PAGINA_TAMANHO ? grade(r, PAGINA_TAMANHO, PAGINA_TAMANHO * 2) : sobre(r), el('footer', { class: 'pg-num' }, String(ri * 2 + 2)));
+
+    let esqAtual = paginaEsq(rars[atual], atual);
+    let dirAtual = paginaDir(rars[atual], atual);
+    const paginas = el('div', { class: 'paginas' }, esqAtual, dirAtual, el('div', { class: 'lombada', 'aria-hidden': 'true' }));
+
+    // ---- Virar a folha: gira em 3D pela lombada, com a frente e o verso aparecendo e a sombra andando pela página ----
+    function virarFolha(de, para, dir, dur) {
+      const frente = dir > 0 ? paginaDir(rars[de], de) : paginaEsq(rars[de], de);
+      const verso = dir > 0 ? paginaEsq(rars[para], para) : paginaDir(rars[para], para);
+      const sFrente = el('div', { class: 'folha-sombra' }), sVerso = el('div', { class: 'folha-sombra' });
+      const folha = el('div', { class: `folha ${dir > 0 ? 'avante' : 'volta'}`, 'aria-hidden': 'true' },
+        el('div', { class: 'folha-face frente' }, frente, sFrente), el('div', { class: 'folha-face verso' }, verso, sVerso));
+      // a página que a folha descobre já recebe o conteúdo novo; a outra só troca quando a folha pousar
+      const sombraBase = el('div', { class: `sombra-base ${dir > 0 ? 'dir' : 'esq'}` });
+      const descoberta = dir > 0 ? paginaDir(rars[para], para) : paginaEsq(rars[para], para);
+      descoberta.append(sombraBase);
+      if (dir > 0) { paginas.replaceChild(descoberta, dirAtual); dirAtual = descoberta; } else { paginas.replaceChild(descoberta, esqAtual); esqAtual = descoberta; }
+      paginas.append(folha);
+      const opts = { duration: dur, easing: 'cubic-bezier(.55,.08,.3,1)', fill: 'forwards' };
+      sFrente.animate([{ opacity: 0 }, { opacity: 0.75 }], opts);
+      sVerso.animate([{ opacity: 0.75 }, { opacity: 0 }], opts);
+      sombraBase.animate([{ opacity: 0.7, transform: 'translateX(0)' }, { opacity: 0, transform: `translateX(${dir > 0 ? 90 : -90}%)` }], opts);
+      const gira = folha.animate([{ transform: 'rotateY(0deg)' }, { transform: `rotateY(${dir > 0 ? -180 : 180}deg)` }], opts);
+      return gira.finished.then(() => {
+        const novaOutra = dir > 0 ? paginaEsq(rars[para], para) : paginaDir(rars[para], para);
+        if (dir > 0) { paginas.replaceChild(novaOutra, esqAtual); esqAtual = novaOutra; } else { paginas.replaceChild(novaOutra, dirAtual); dirAtual = novaOutra; }
+        folha.remove(); sombraBase.remove();
+      });
+    }
+    /** Vai para um capítulo: vira de 1 a 3 folhas seguidas (mais depressa quando são várias). */
+    async function irCapitulo(dest) {
+      if (albumOcupado || dest === atual || dest < 0 || dest >= n) return;
+      if (estreito() || reduzMovimento()) { abaTraco = rars[dest].id; render(true); return; }
+      albumOcupado = true;
+      const dir = dest > atual ? 1 : -1;
+      const voltas = Math.min(3, Math.abs(dest - atual));
+      let de = atual;
+      for (let k = 1; k <= voltas; k++) {
+        const para = k === voltas ? dest : atual + dir * k;
+        await virarFolha(de, para, dir, voltas > 1 ? 430 : 720);
+        de = para;
+      }
+      abaTraco = rars[dest].id; albumOcupado = false; render(true);
+    }
+
+    // ---- O painel da esquerda: marcadores de página saindo da lateral do livro, com o pity ----
+    const marcadores = el('ul', { class: 'marcadores', 'aria-label': 'Capítulos do álbum' }, rars.map((r, i) => {
+      const pit = pityDe(r.id);
+      const falta = pit ? Math.max(1, pit.meta - pit.sem) : null;
+      const pityTxt = pit ? (falta === 1 ? 'pity: garantido no próximo' : `pity: garantido em ${falta}`) : 'sem pity';
+      const chance = `${r.chance ?? ''} · ${r.tracos.length} traços`;
+      return el('li', {}, el('button', {
+        type: 'button', class: `marcador r-${r.id}${i === atual ? ' ativa' : ''}${i === idxMeu ? ' atual' : ''}`, 'aria-pressed': String(i === atual),
+        'aria-label': `${r.nome}, ${chance}, ${pityTxt}${i === idxMeu ? ', seu traço está aqui' : ''}`, onclick: () => irCapitulo(i),
+      },
+      el('span', { class: 'aba-esfera' }, esferaDe(r.id, 'm')),
+      el('span', { class: 'aba-dica', role: 'tooltip' }, el('strong', {}, r.nome), el('small', {}, chance), el('small', {}, pityTxt))));
+    }));    const meuR = rars[idxMeu];
+    const meuX = meuR?.tracos.find((x) => x.id === g.meu.id);
+    const meuBotao = meuR && meuX ? el('button', { type: 'button', class: 'slot-meu', 'aria-label': `Abrir a carta ${meuX.nome}`, onclick: (e) => levantar(e.currentTarget, meuR, meuX) }, cartaDeTraco(meuR, meuX, true)) : null;
+    const lateral = el('div', { class: 'album-lateral' }, marcadores);
+    const meuTraco = meuBotao ? el('div', { class: 'album-meu' }, el('h2', { class: 'rotulo-caps' }, 'Seu traço'), meuBotao) : null;
+
+    const setas = el('div', { class: 'livro-setas' },
+      el('button', { type: 'button', class: 'seta-arv', 'aria-label': 'Capítulo anterior', disabled: atual === 0, onclick: () => irCapitulo(atual - 1) }, '‹'),
+      el('span', {}, `Capítulo ${atual + 1} de ${n} · ${rars[atual].nome}`),
+      el('button', { type: 'button', class: 'seta-arv', 'aria-label': 'Próximo capítulo', disabled: atual >= n - 1, onclick: () => irCapitulo(atual + 1) }, '›'));
+    const livro = el('div', { class: 'livro-area' }, el('div', { class: 'livro' }, el('div', { class: 'livro-capa' }, paginas)), setas);
+
+    const regra = el('details', { class: 'traco-regra' }, el('summary', {}, 'Como o sorteio funciona'),
+      el('p', { class: 'suave' }, `O traço é sorteado pela raridade e depois entre os traços dela. Na criação da ficha você tem 3 giros para sortear de novo. O anel em volta da esfera mostra o pity da conta: os sorteios seguidos sem aquela raridade (ou uma melhor). Cheio, o próximo sorteio já sai com ela. O pity sobrevive a recriar a ficha: ${[['Épico', g.pity.epica], ['Lendário', g.pity.lendaria], ['Mítico', g.pity.mitica], ['Secreto', g.pity.secreta]].map(([nome, v]) => `${nome} em ${v}`).join(', ')}. Os espaços vazios são as figurinhas que você não tirou; clique num para ver a carta. Os traços Secretos aparecem aqui só pelo nome: o efeito você descobre ao tirar um.`));
+    return el('section', { class: 'guia' }, el('h1', { class: 'guia-titulo' }, 'Guia · Traços'), el('div', { class: 'album-guia' }, lateral, livro, meuTraco), regra);
   }
   const visaoEmBreve =(titulo, texto) => el('section', { class: 'em-breve' }, el('h1', {}, titulo), el('p', {}, texto));
 
   // ---- Árvores ----------------------------------------------------------------------------------------------------
-  let painel = null; // null | 'leque' | 'variantes': um painel aberto por vez, fecha ao clicar fora ou com Esc
-  const ATIVAS = new Set(['tecnica', 'forma', 'cura', 'sentir', 'doar', 'carregar', 'elevar', 'reacao']);
   /** Nome curto de uma árvore: "Linhagem Humana" -> "Humana"; "Mestre Kame · Escola da Tartaruga" -> "Mestre Kame". */
   const curto = (t) => (t.raca && !t.variante ? t.nome.replace('Linhagem ', '') : t.nome.split(' · ')[0]);
   // Siglas provisórias do ícone (até existir arte em /img/arvores/<id>.png)
@@ -434,72 +963,141 @@
     c.append(img);
     return c;
   }
-  const fecharPainel = () => { if (painel) { painel = null; render(true); } };
+  // ---- Mapa do mundo: cada árvore é um lugar (a Terra embaixo, o céu no meio, o espaço em cima) ---------------------
+  // x e y vivem no espaço do desenho /img/mapa.jpg (1586x992); o botão vai para x/1586 e y/992 do palco.
+  const MAPA = { w: 1586, h: 992 };
+  const LUGARES = [
+    { id: 'namekusejin', lugar: 'Planeta Namek', x: 237, y: 150 }, { id: 'saiyajin', lugar: 'Planeta Vegeta', x: 797, y: 155 }, { id: 'arcosiano', lugar: 'Planeta Arcosia', x: 1372, y: 160 },
+    { id: 'ki_control', lugar: 'Fonte do Ki', x: 505, y: 310 }, { id: 'kami_sama', lugar: 'Templo Sagrado', x: 700, y: 395 }, { id: 'popo', lugar: 'Pátio do Templo', x: 890, y: 400 },
+    { id: 'karin', lugar: 'Torre Sagrada', x: 795, y: 610 }, { id: 'garca', lugar: 'Montanha da Garça', x: 185, y: 600 },
+    { id: 'humano', lugar: 'Cidade dos Humanos', x: 560, y: 760 }, { id: 'tartaruga', lugar: 'Ilha da Kame House', x: 1395, y: 790 },
+  ];
+  const CAMINHOS = [['humano', 'tartaruga'], ['humano', 'garca'], ['humano', 'karin'], ['karin', 'ki_control'], ['karin', 'kami_sama'], ['kami_sama', 'popo'],
+    ['kami_sama', 'ki_control'], ['ki_control', 'namekusejin'], ['ki_control', 'saiyajin'], ['ki_control', 'arcosiano']];
+  const abrirArvore = (t) => { arvoreAberta = t.id; vendoMapa = false; location.hash = `#arvores/${t.id}`; };
 
-  function leque(baseDoGrupo, abrir) {
-    const bases = estado.trees.filter((t) => !t.variante);
-    const suas = bases.filter((t) => t.aberta);
-    const so = (grupo) => bases.filter((t) => !t.aberta && t.grupo === grupo);
-    const sessao = (rotulo, lista) => (lista.length ? el('section', { class: 'leque-sec' }, el('h3', {}, rotulo),
-      el('ul', { class: 'leque-grade' }, lista.map((t) => el('li', {}, el('button', { type: 'button', class: 'leque-item', onclick: () => abrir(t) }, iconeDeArvore(t, 'p'), el('span', {}, curto(t))))))) : null);
-    return el('div', { class: 'leque', role: 'dialog', 'aria-label': 'Todas as árvores' },
-      el('section', { class: 'leque-sec' }, el('h3', {}, 'Suas árvores'),
-        el('ul', { class: 'leque-suas' }, suas.map((t) => el('li', {}, el('button', { type: 'button', class: `leque-tile${t.id === baseDoGrupo.id ? ' ativa' : ''}`, onclick: () => abrir(t) },
-          iconeDeArvore(t), el('strong', {}, curto(t)), el('small', {}, `${t.comprados} de ${t.nos.length}`)))))),
-      sessao('Raças, só para ver', so('raca')), sessao('Mestres, só para ver', so('mestre')), sessao('Geral, só para ver', so('geral')));
+  function visaoMapa() {
+    const porId = Object.fromEntries(estado.trees.map((t) => [t.id, t]));
+    const pos = Object.fromEntries(LUGARES.map((l) => [l.id, l]));
+    const minhaRaca = estado.trees.find((t) => t.variante && t.sua)?.raca;
+    // Os caminhos: acesos entre duas árvores que você pode abrir; tracejados quando uma delas está fechada
+    const caminhos = svg('svg', { class: 'mapa-caminhos', viewBox: `0 0 ${MAPA.w} ${MAPA.h}`, preserveAspectRatio: 'xMidYMid slice', 'aria-hidden': 'true' });
+    for (const [a, b] of CAMINHOS) {
+      if (!porId[a] || !porId[b]) continue;
+      const A = pos[a], B = pos[b];
+      caminhos.append(svg('path', { class: `caminho${porId[a].aberta && porId[b].aberta ? ' acesa' : ''}`, d: `M${A.x} ${A.y} Q${(A.x + B.x) / 2} ${(A.y + B.y) / 2 - 40} ${B.x} ${B.y}` }));
+    }
+    const C = 2 * Math.PI * 38;
+    const lugares = LUGARES.filter((l) => porId[l.id]).map((l) => {
+      const t = porId[l.id];
+      const feito = t.nos.length ? t.comprados / t.nos.length : 0;
+      const anel = svg('svg', { class: 'anel', viewBox: '0 0 80 80', 'aria-hidden': 'true' });
+      anel.append(svg('circle', { class: 'anel-fundo', cx: 40, cy: 40, r: 38 }));
+      if (feito > 0) anel.append(svg('circle', { class: 'anel-feito', cx: 40, cy: 40, r: 38, 'stroke-dasharray': `${(C * feito).toFixed(1)} ${C.toFixed(1)}` })); // sem nós comprados, sem anel (a ponta redonda viraria um pontinho)
+      const sua = !!t.raca && t.raca === minhaRaca;
+      const variantes = t.raca ? estado.trees.filter((v) => v.raca === t.raca && v.variante) : [];
+      const b = el('button', {
+        type: 'button', class: `lugar${t.aberta ? '' : ' fechada'}${sua ? ' sua' : ''}`, title: t.aberta ? null : t.motivo,
+        'aria-label': `${l.lugar}: ${curto(t)}, ${t.comprados} de ${t.nos.length} nós${t.aberta ? '' : `, fechada: ${t.motivo}`}`, onclick: () => abrirArvore(t),
+      },
+      el('span', { class: 'lugar-ico' }, anel, iconeDeArvore(t)),
+      el('span', { class: 'lugar-rotulo' }, el('strong', {}, l.lugar), el('small', {}, `${curto(t)} · ${t.comprados}/${t.nos.length}`),
+        sua ? el('span', { class: 'lugar-nota sua' }, icone('ESTRELA'), 'Sua raça') : null,
+        t.aberta ? null : el('span', { class: 'lugar-nota' }, icone('LOCKED'), 'Fechada'),
+        variantes.length ? el('span', { class: 'lugar-variantes', 'aria-hidden': 'true' }, variantes.map((v) => el('span', { class: `vdot${v.sua ? ' sua' : ''}`, title: v.varianteNome }))) : null));
+      b.style.left = `${((l.x / MAPA.w) * 100).toFixed(2)}%`;
+      b.style.top = `${((l.y / MAPA.h) * 100).toFixed(2)}%`;
+      return b;
+    });
+    return el('div', { class: 'mapa' },
+      el('header', { class: 'mapa-topo' }, el('h1', { class: 'titulo-dragao' }, 'Mapa do mundo'),
+        el('p', { class: 'suave' }, 'Cada lugar guarda uma árvore: a Terra embaixo, o céu no meio e o espaço em cima. Escolha um para abrir.')),
+      el('div', { class: 'mapa-cena' }, el('img', { class: 'fundo', src: '/img/mapa.jpg', alt: '', width: MAPA.w, height: MAPA.h }), caminhos, lugares),
+      el('ul', { class: 'mapa-legenda' },
+        el('li', {}, el('span', { class: 'leg-anel', 'aria-hidden': 'true' }), 'O anel laranja mostra quantos nós da árvore você comprou.'),
+        el('li', {}, el('span', { class: 'leg-linha', 'aria-hidden': 'true' }), 'Linha acesa liga duas árvores que você pode abrir; tracejada, uma delas está fechada.'),
+        el('li', {}, icone('LOCKED'), 'Cadeado: árvore fechada. Dá para ver, mas só abre com a raça ou o ensinamento certo.'),
+        el('li', {}, el('span', { class: 'vdot sua', 'aria-hidden': 'true' }), 'Os três pontinhos de uma raça são as variantes; o cheio é o da sua ficha.')));
   }
-
-  function painelDeVariantes(base, arv, abrir) {
-    const ORDEM = { Comum: 0, Rara: 1, 'Épica': 2, 'Lendária': 3 };
-    const variantes = estado.trees.filter((t) => t.raca === base.raca && t.variante).sort((a, b) => (ORDEM[a.raridade] ?? 9) - (ORDEM[b.raridade] ?? 9));
-    const minha = variantes.find((t) => t.sua);
-    const resumo = (t) => {
-      const ativas = t.nos.filter((n) => ATIVAS.has(n.tipo)).length;
-      const passivas = t.nos.filter((n) => n.tipo === 'passiva').length;
-      const criacoes = t.nos.filter((n) => n.tipo === 'criacao').length;
-      return [`${ativas} ativa${ativas === 1 ? '' : 's'}`, `${passivas} passiva${passivas === 1 ? '' : 's'}`, criacoes ? `${criacoes} de criação` : null, `${t.nos.reduce((s, n) => s + n.pontos, 0)} pontos`].filter(Boolean).join(' · ');
-    };
-    const ranks = (t) => t.nos.filter((n) => n.rank).sort((a, b) => b.nivel - a.nivel).slice(0, 4);
-    return el('div', { class: 'painel-variantes', role: 'dialog', 'aria-label': `Variantes de ${curto(base)}` },
-      el('div', { class: 'pv-topo' }, el('h2', {}, `Variantes de ${curto(base)}`),
-        el('button', { type: 'button', class: 'fechar', 'aria-label': 'Fechar', onclick: fecharPainel }, icone('ERRO'))),
-      minha ? el('p', { class: 'pv-sua' }, 'Sua variante: ', el('strong', {}, minha.varianteNome)) : null,
-      el('p', { class: 'suave' }, 'Cada variante é uma árvore a mais da sua raça. Você tem a que foi sorteada com a raça; as outras são só para ver. Clique numa para abri-la.'),
-      el('ul', { class: 'pv-lista' }, variantes.map((t) => el('li', {}, el('button', { type: 'button', class: `pv-card${t.id === arv.id ? ' ativa' : ''}${t.sua ? ' sua' : ''}`, onclick: () => abrir(t) },
-        el('span', { class: 'pv-ranks', 'aria-hidden': 'true' }, ranks(t).map((n) => el('span', { class: `rank r${n.rank}` }, n.rank))),
-        el('span', { class: 'pv-corpo' },
-          el('span', { class: 'pv-raridade' }, `Variante ${t.raridade?.toLowerCase() ?? ''}`, t.id === arv.id ? el('span', { class: 'na-arvore' }, icone('OWNED'), 'Na árvore') : null),
-          el('strong', {}, t.varianteNome), t.resumo ? el('span', { class: 'suave' }, t.resumo) : null,
-          el('small', {}, resumo(t), t.sua ? ' · a sua' : ' · só para ver')))))),
-      el('p', { class: 'pv-rodape suave' }, 'A variante soma à árvore da raça, que continua inteira. Trocar de raça sorteia a variante de novo.'));
-  }
-
   function visaoArvores() {
+    if (vendoMapa) return visaoMapa();
     arvoreAberta = estado.trees.some((t) => t.id === arvoreAberta) ? arvoreAberta : estado.trees.find((t) => t.aberta)?.id ?? estado.trees[0].id;
     const arv = estado.trees.find((t) => t.id === arvoreAberta);
+    medir(arv);
     const porId = Object.fromEntries(arv.nos.map((n) => [n.id, n]));
     const escolhido = porId[selecionado[arv.id]] ? selecionado[arv.id]
       : (arv.nos.find((n) => n.status === 'BUYABLE') ?? arv.nos.find((n) => n.row === 0)).id;
     const baseDoGrupo = arv.variante ? estado.trees.find((t) => t.raca === arv.raca && !t.variante) : arv;
-    const variantes = arv.raca ? estado.trees.filter((t) => t.raca === arv.raca && t.variante) : [];
-    const abrir = (t) => { arvoreAberta = t.id; painel = null; const novo = `#arvores/${t.id}`; if (location.hash === novo) render(true); else location.hash = novo; };
-    const alternar = (nome) => () => { painel = painel === nome ? null : nome; render(true); };
+    const abrir = (t) => { arvoreAberta = t.id; vendoMapa = false; const novo = `#arvores/${t.id}`; if (location.hash === novo) render(true); else location.hash = novo; };
+    const lugar = LUGARES.find((l) => l.id === baseDoGrupo.id);
 
-    // A faixa: uma bolinha por árvore (as suas coloridas e primeiro, as outras apagadas) e, na frente, a esfera que abre o leque
+    // A barra de caminho: onde você está e as setas para a árvore anterior e a próxima (as suas primeiro, depois as outras)
     const minhaRaca = estado.trees.find((t) => t.variante && t.sua)?.raca;
     const bases = estado.trees.filter((t) => !t.variante)
       .sort((a, b) => (Number(b.aberta) - Number(a.aberta)) || (Number(b.raca === minhaRaca) - Number(a.raca === minhaRaca)));
-    const faixa = el('div', { class: 'faixa-wrap' },
-      el('button', { type: 'button', class: 'leque-btn', 'aria-expanded': String(painel === 'leque'), 'aria-label': 'Todas as árvores: raças, mestres e geral', onclick: alternar('leque') },
-        el('img', { src: ESFERA, alt: '', width: 56, height: 56 }), el('span', {}, 'Árvores')),
-      el('nav', { class: 'faixa', 'aria-label': 'Árvores' }, bases.map((t) => el('button', {
-        type: 'button', class: `ia${t.id === baseDoGrupo.id ? ' ativa' : ''}${t.aberta ? '' : ' fechada'}`, 'aria-current': t.id === baseDoGrupo.id ? 'true' : false, onclick: () => abrir(t),
-      }, iconeDeArvore(t), el('span', { class: 'ia-nome' }, curto(t))))),
-      painel === 'leque' ? leque(baseDoGrupo, abrir) : null);
+    const pos = bases.findIndex((t) => t.id === baseDoGrupo.id);
+    const vizinha = (d) => bases[(pos + d + bases.length) % bases.length];
+    const seta = (d, rotulo, sinal) => el('button', { type: 'button', class: 'seta-arv', title: `${rotulo}: ${curto(vizinha(d))}`, 'aria-label': `${rotulo}: ${curto(vizinha(d))}`, onclick: () => abrir(vizinha(d)) }, sinal);
+    const caminho = el('nav', { class: 'caminho-arv', 'aria-label': 'Onde você está' },
+      el('button', { type: 'button', class: 'mapa-btn', 'aria-label': 'Voltar ao mapa do mundo', onclick: () => { location.hash = '#arvores'; } }, icone('MAPA'), el('span', {}, 'Mapa')),
+      el('span', { class: 'sep', 'aria-hidden': 'true' }, '›'),
+      lugar ? [el('span', { class: 'caminho-lugar' }, lugar.lugar), el('span', { class: 'sep', 'aria-hidden': 'true' }, '›')] : null,
+      el('strong', { 'aria-current': 'page' }, arv.variante ? `${curto(baseDoGrupo)} · ${arv.varianteNome ?? ''}` : curto(arv)),
+      el('span', { class: 'caminho-setas' }, seta(-1, 'Árvore anterior', '‹'), seta(1, 'Próxima árvore', '›')));
 
-    const palco = el('div', { class: 'palco' }, galhos(arv, porId), arv.nos.map((n) => noDoPalco(arv, n, escolhido)));
-    palco.style.width = `${(arv.colunas - 1) * PASSO_X + LARG}px`;
-    palco.style.height = `${(arv.linhas - 1) * PASSO_Y + ALT}px`;
+    // As variantes da raça viram etiquetas no banner: a árvore base e as três variantes, com a sua marcada
+    const ORDEM = { Comum: 0, Rara: 1, 'Épica': 2, 'Lendária': 3 };
+    const raridadeClasse = (t) => (t.raridade ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+    const irmas = arv.raca ? [baseDoGrupo, ...estado.trees.filter((t) => t.raca === arv.raca && t.variante).sort((a, b) => (ORDEM[a.raridade] ?? 9) - (ORDEM[b.raridade] ?? 9))] : [];
+    const etiquetas = irmas.length > 1 ? el('div', { class: 'etiquetas', role: 'group', 'aria-label': 'Variantes da raça' },
+      irmas.map((t) => el('button', {
+        type: 'button', class: `etiqueta ${t.variante ? `e-${raridadeClasse(t)}` : 'e-base'}${t.id === arv.id ? ' ativa' : ''}${t.sua ? ' sua' : ''}`, 'aria-pressed': String(t.id === arv.id),
+        title: t.variante ? `${t.resumo ?? ''}${t.sua ? ' (a sua)' : ' (só para ver)'}`.trim() : 'A árvore da raça: todo mundo da raça tem', onclick: () => abrir(t),
+      }, t.sua ? icone('ESTRELA') : null, t.variante ? t.varianteNome : 'Raça', t.variante ? el('small', {}, t.raridade) : null))) : null;
+
+    // O minimapa: o mundo em miniatura, um ponto por lugar; o da árvore aberta fica aceso
+    const minimapa = el('nav', { class: 'minimapa', 'aria-label': 'Ir para outra árvore' }, el('img', { src: '/img/mapa.jpg', alt: '', width: MAPA.w, height: MAPA.h }),
+      LUGARES.filter((l) => bases.some((t) => t.id === l.id)).map((l) => {
+        const t = bases.find((x) => x.id === l.id);
+        const b = el('button', { type: 'button', class: `ponto${l.id === baseDoGrupo.id ? ' atual' : ''}${t.aberta ? '' : ' fechada'}`, title: `${l.lugar}: ${curto(t)}`, 'aria-label': `${l.lugar}: ${curto(t)}`, 'aria-current': l.id === baseDoGrupo.id ? 'true' : false, onclick: () => abrir(t) });
+        b.style.left = `${((l.x / MAPA.w) * 100).toFixed(2)}%`;
+        b.style.top = `${((l.y / MAPA.h) * 100).toFixed(2)}%`;
+        return b;
+      }));
+
+    // Faixas por nível: cada linha da árvore ganha uma faixa com o nível que ela pede (os nós de uma linha são do mesmo degrau)
+    const faixas = Array.from({ length: arv.linhas }, (_, r) => {
+      const niveis = arv.nos.filter((n) => n.row === r).map((n) => n.nivel);
+      if (!niveis.length) return null;
+      const [de, ate] = [Math.min(...niveis), Math.max(...niveis)];
+      const f = el('div', { class: `faixa-nivel${r % 2 ? ' par' : ''}` }, el('span', {}, de === ate ? `Nível ${de}` : `Nível ${de}–${ate}`));
+      f.style.top = `${M.padTop + r * M.passoY - 12}px`;
+      f.style.height = `${M.alt + 24}px`;
+      return f;
+    });
+    const palco = el('div', { class: 'palco' }, faixas, galhos(arv, porId), arv.nos.map((n) => noDoPalco(arv, n, escolhido)));
+    palco.style.width = `${M.largura}px`;
+    palco.style.height = `${M.altura}px`;
+    // O cenário: o recorte do mapa do mundo no lugar desta árvore (as variantes usam o lugar da raça)
+    const larguraCena = Math.min(1208, window.innerWidth - 48) - (window.innerWidth > 900 ? 336 : 0);
+    const rolagem = el('div', { class: 'rolagem' }, palco);
+    const banner = el('header', { class: 'arv-banner' }, el('div', { class: 'arv-banner-texto' },
+      lugar ? el('span', { class: 'arv-lugar' }, lugar.lugar) : null,
+      el('h1', {}, arv.variante ? `${arv.nome} · ${arv.varianteNome ?? ''}` : arv.nome),
+      el('span', { class: 'conta' }, `${arv.comprados} de ${arv.nos.length} nós`), etiquetas), minimapa);
+    if (lugar) {
+      const ZOOM = 2.2;
+      const largura = Math.min(1208, window.innerWidth - 48);
+      const centro = (c, total, vis) => Math.min(100, Math.max(0, ((c - vis / 2) / (total - vis)) * 100));
+      const imgW = largura * ZOOM, imgH = imgW * (MAPA.h / MAPA.w), altBanner = Math.min(270, Math.max(220, window.innerWidth * 0.22));
+      banner.style.backgroundImage = 'linear-gradient(180deg, rgb(0 0 0 / .08), rgb(0 0 0 / .72)), url(/img/mapa.jpg)';
+      banner.style.backgroundSize = `100% 100%, ${(ZOOM * 100).toFixed(0)}% auto`;
+      banner.style.backgroundPosition = `0 0, ${centro(lugar.x, MAPA.w, MAPA.w / ZOOM).toFixed(1)}% ${centro(lugar.y * (imgH / MAPA.h), imgH, altBanner).toFixed(1)}%`;
+      rolagem.style.backgroundImage = 'linear-gradient(rgb(var(--noite-rgb) / .9), rgb(var(--noite-rgb) / .84)), url(/img/mapa.jpg)';
+      const ZC = 1.6, sc = larguraCena * ZC / MAPA.w, imgHC = MAPA.h * sc, altC = Math.min(M.altura + 40, window.innerHeight * 0.76);
+      rolagem.style.backgroundSize = `auto, ${(ZC * 100).toFixed(0)}% auto`;
+      rolagem.style.backgroundPosition = `0 0, ${centro(lugar.x, MAPA.w, MAPA.w / ZC).toFixed(1)}% ${centro(lugar.y * sc, imgHC, altC).toFixed(1)}%`;
+    }
     // O horizonte: a esfera avança na linha conforme os nós da árvore aberta são comprados
     const pct = arv.nos.length ? Math.round((arv.comprados / arv.nos.length) * 100) : 0;
     const sol = el('span', { class: 'sol' });
@@ -507,19 +1105,13 @@
     sol.style.width = `${pct}%`;
     bola.style.left = `calc(${pct}% - ${(pct * 0.34).toFixed(1)}px)`; // a esfera nunca passa das pontas da pista
     const horizonte = el('section', { class: 'horizonte', 'aria-label': `${arv.comprados} de ${arv.nos.length} nós comprados` },
-      el('h1', {}, arv.variante ? `${arv.nome} · ${arv.varianteNome ?? ''}` : arv.nome),
-      el('span', { class: 'conta' }, `${arv.comprados} de ${arv.nos.length} nós`),
       el('div', { class: 'pista', 'aria-hidden': 'true' }, el('span', { class: 'mar' }), sol, bola));
-    const acoes = variantes.length ? el('div', { class: 'acoes' },
-      el('button', { type: 'button', class: `variantes-btn${painel === 'variantes' ? ' aberto' : ''}`, 'aria-expanded': String(painel === 'variantes'), onclick: alternar('variantes') },
-        icone('RAMO'), 'Variantes', el('span', { class: 'contagem' }, String(variantes.length))),
-      painel === 'variantes' ? painelDeVariantes(baseDoGrupo, arv, abrir) : null) : null;
     return el('div', { class: 'arvores' },
-      faixa,
-      acoes,
+      caminho,
       arv.aberta ? null : el('p', { class: 'fechada-aviso' }, `Só leitura: ${arv.motivo}.`),
+      banner,
       horizonte,
-      el('div', { class: 'cena' }, el('div', { class: 'rolagem' }, palco), detalhe(arv, porId[escolhido])));
+      el('div', { class: 'cena' }, rolagem, detalhe(arv, porId[escolhido])));
   }
 
   // ---- Simulador: marca nós de qualquer árvore e mede o dano contra um alvo (o cálculo é do servidor, igual ao da luta) ----
@@ -623,7 +1215,7 @@
   }
 
   function render(forcar = false) {
-    const nova = JSON.stringify([estado, secao, arvoreAberta, selecionado, painel, abaPerfil, [...aptAbertas], aptAjuda]);
+    const nova = JSON.stringify([estado, secao, arvoreAberta, selecionado, abaPerfil, [...aptAbertas], aptAjuda, vendoMapa]);
     if (!forcar && nova === assinatura) return;
     assinatura = nova;
     desenhar();
@@ -641,9 +1233,7 @@
   document.addEventListener('visibilitychange', sync);
   window.addEventListener('focus', sync);
 
-  document.addEventListener('click', (e) => { if (painel && !e.target.closest('.leque, .leque-btn, .painel-variantes, .variantes-btn')) fecharPainel(); });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') fecharPainel();
     if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) { const campo = document.querySelector('.busca input'); if (campo) { e.preventDefault(); campo.focus(); } }
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('.busca')) document.querySelectorAll('.busca-lista').forEach((l) => { l.hidden = true; }); });

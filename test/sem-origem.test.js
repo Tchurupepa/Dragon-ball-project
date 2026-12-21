@@ -33,7 +33,7 @@ test('migração 9: a origem antiga vai para legacy_origem, as colunas saem e a 
   migrate(velho, MIGRATIONS.filter((m) => m.version <= 8));
   velho.prepare("INSERT INTO characters (discord_id,name,age,story,origem,raca,talento,talento_raridade,grau,nivel,xp,pontos,atributos,created_at) VALUES (?,?,?,?,?,?,?,?,?,1,0,0,?,0)")
     .run('7', 'Antigo', 20, 'uma história qualquer', 'dojo', 'humano', 'determinacao', 'comum', 'recruta', '{"forca":1,"tecnica":1}');
-  assert.equal(migrate(velho), 2, 'v9 (origem) e v10 (giros de variante)');
+  assert.equal(migrate(velho), MIGRATIONS.length - 8, 'aplica só o que falta: v9 (origem) em diante');
   assert.deepEqual({ ...velho.prepare('SELECT * FROM legacy_origem').get() }, { discord_id: '7', origem: 'dojo' });
   const colunas = (t) => velho.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
   assert.ok(!colunas('characters').includes('origem'));

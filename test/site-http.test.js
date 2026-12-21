@@ -49,6 +49,9 @@ test('HTTP: página de verdade, cabeçalhos, 401 sem sessão, 403 de outra orige
     assert.equal((await post(base, '/api/buy', { arvore: 'tartaruga', no: 'ensinamentos_da_tartaruga' })).status, 401);
     assert.equal((await post(base, '/api/buy', {}, { Origin: 'http://evil.example' })).status, 403);
     assert.equal((await fetch(`${base}/package.json`)).status, 404);
+    const mapa = await fetch(`${base}/img/mapa.jpg`);
+    assert.equal(mapa.status, 200);
+    assert.equal(mapa.headers.get('content-type'), 'image/jpeg', 'o mapa do mundo precisa do tipo certo');
   } finally { await fechar(); }
 });
 

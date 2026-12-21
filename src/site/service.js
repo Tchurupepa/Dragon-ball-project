@@ -1,13 +1,15 @@
 // Serviço do site: AUTORIDADE das compras, mesmo banco e mesmas regras do bot. Toda escrita é uma transação revalidada.
 import { ARVORES, NOS, REGISTRO, regrasDe } from '../combat/arvores.js';
-import { ATRIBUTOS, NOME_RARIDADE, RACAS, RARIDADES, TALENTOS, VARIANTES, nomeDoGrau, varianteDe } from '../rpg/dados.js';
+import { INIMIGOS } from '../combat/balance.js';
+import { ATRIBUTOS, GRAUS, NOME_RARIDADE, RACAS, RARIDADES, TALENTOS, VARIANTES, nomeDoGrau, varianteDe } from '../rpg/dados.js';
 import { PESO_TALENTO, PITY } from '../rpg/balance.js';
-import { getFicha, transacao } from '../rpg/ficha-service.js';
+import { getFicha, pityDaConta, transacao } from '../rpg/ficha-service.js';
 import { avatarUrl } from '../rpg/avatar.js';
 import { listar } from '../rpg/inventario.js';
 import { TEMAS, temaDe } from '../rpg/temas.js';
 import { derivados, xpParaSubir } from '../rpg/progressao.js';
 import { arestas, layout } from './arvores.js';
+import { conquistasDe } from './conquistas.js';
 import { ATRIBUTO_INFO, aptidoesDe, efeitoPorPonto, statusDe } from './status.js';
 
 export class ErroDeSite extends Error {}
@@ -16,11 +18,15 @@ export class ErroDeSite extends Error {}
 const pct = (n) => `${(n / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%`;
 const guiaDeTracos = () => ({
   pity: PITY,
-  raridades: RARIDADES.map((id) => ({
-    id, nome: NOME_RARIDADE[id], chance: PESO_TALENTO[id] > 0 ? pct(PESO_TALENTO[id]) : null,
-    // o efeito de um traço Secreto nunca sai do servidor: o guia mostra só o nome
-    tracos: Object.values(TALENTOS).filter((t) => t.raridade === id).map((t) => ({ nome: t.nome, efeito: id === 'secreta' ? '???' : t.resumo })),
-  })),
+  raridades: RARIDADES.map((id) => {
+    const lista = Object.entries(TALENTOS).filter(([, t]) => t.raridade === id);
+    return {
+      id, nome: NOME_RARIDADE[id], chance: PESO_TALENTO[id] > 0 ? pct(PESO_TALENTO[id]) : null,
+      // cada traço da raridade sai com a mesma chance (a raridade é sorteada primeiro, depois o traço dentro dela)
+      // o efeito de um traço Secreto nunca sai do servidor: o guia mostra só o nome
+      tracos: lista.map(([tid, t]) => ({ id: tid, nome: t.nome, efeito: id === 'secreta' ? '???' : t.resumo, chance: PESO_TALENTO[id] > 0 ? pct(PESO_TALENTO[id] / lista.length) : null })),
+    };
+  }),
 });
 
 /** Zeni (a moeda): ainda não há economia, então todo mundo mostra 0. Quando existir, é só trocar aqui por uma leitura do banco. */
@@ -57,12 +63,24 @@ function faltas(ficha, a, no, posse) {
   return f;
 }
 
+/** Histórico do perfil: contagem por resultado e as últimas lutas (quem lutou, como terminou, XP). Só leitura do `combat_log`. */
+function historicoDe(db, id) {
+  const c = db.prepare("SELECT SUM(resultado = 'vitoria') AS v, SUM(resultado = 'derrota') AS d, SUM(resultado = 'fuga') AS f FROM combat_log WHERE discord_id = ?").get(id);
+  const ultimas = db.prepare('SELECT inimigo, resultado, xp, rodadas, at FROM combat_log WHERE discord_id = ? ORDER BY at DESC, id DESC LIMIT 8').all(id);
+  return {
+    contagem: { vitorias: c.v ?? 0, derrotas: c.d ?? 0, fugas: c.f ?? 0 },
+    ultimas: ultimas.map((l) => ({ inimigo: INIMIGOS[l.inimigo]?.nome ?? 'Inimigo', emoji: INIMIGOS[l.inimigo]?.emoji ?? '⚔️', resultado: l.resultado, xp: l.xp, rodadas: l.rodadas, em: l.at })),
+  };
+}
+const proximoGrauDe = (ficha) => { const g = GRAUS[GRAUS.findIndex((x) => x.id === ficha.grau) + 1]; return g ? { nome: g.nome, nivel: g.nivelMin, auto: g.auto } : null; };
+
 export function estado(db, userId) {
   const ficha = getFicha(db, userId);
   if (!ficha) return { authenticated: true, hasChar: false };
   const posse = lerPosse(db, userId);
   const efeitos = efeitoPorPonto();
   const apt = aptidoesDe(statusDe(ficha, [...posse.ids]));
+  const historico = historicoDe(db, userId);
   return {
     authenticated: true,
     hasChar: true,
@@ -74,13 +92,13 @@ export function estado(db, userId) {
       atributos: Object.entries(ATRIBUTOS).map(([k, nome]) => ({
         id: k, nome, valor: ficha.atributos?.[k] ?? 0, sigla: ATRIBUTO_INFO[k].sigla, resumo: ATRIBUTO_INFO[k].resumo, porPonto: efeitos[k] ?? [], aptidoes: apt.aptidoes[k] ?? [],
       })),
-      outros: apt.outros,
+      outros: apt.outros, proximoGrau: proximoGrauDe(ficha), lutas: historico.contagem, historico: historico.ultimas, conquistas: conquistasDe(ficha, [...posse.ids], historico.contagem),
       talento: TALENTOS[ficha.talento]
         ? { nome: TALENTOS[ficha.talento].nome, raridade: NOME_RARIDADE[ficha.talento_raridade] ?? NOME_RARIDADE[TALENTOS[ficha.talento].raridade], resumo: TALENTOS[ficha.talento].resumo }
         : null,
     },
     inventario: listar(db, userId),
-    guiaTracos: guiaDeTracos(),
+    guiaTracos: { ...guiaDeTracos(), meu: { id: ficha.talento, raridade: ficha.talento_raridade ?? TALENTOS[ficha.talento]?.raridade ?? null, pity: pityDaConta(db, userId) } },
     temas: Object.entries(TEMAS).map(([id, t]) => ({ id, nome: t.nome, resumo: t.resumo })),
     trees: ARVORES.map((a) => {
       const pos = layout(a);

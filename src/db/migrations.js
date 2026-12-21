@@ -114,6 +114,20 @@ export const MIGRATIONS = [
       db.exec('ALTER TABLE sheet_sessions ADD COLUMN giros_variante INTEGER NOT NULL DEFAULT 3');
     },
   },
+  {
+    version: 11,
+    name: 'Perfil: histórico de combates (uma linha por luta terminada; combate_id barra o registro duplo)',
+    up(db) {
+      db.exec(`
+        CREATE TABLE combat_log (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, combate_id TEXT NOT NULL UNIQUE, discord_id TEXT NOT NULL,
+          inimigo TEXT NOT NULL, resultado TEXT NOT NULL CHECK (resultado IN ('vitoria', 'derrota', 'fuga')),
+          xp INTEGER NOT NULL DEFAULT 0, rodadas INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL
+        );
+        CREATE INDEX combat_log_jogador ON combat_log (discord_id, at DESC);
+      `);
+    },
+  },
 ];
 
 export function migrate(db, migrations = MIGRATIONS) {

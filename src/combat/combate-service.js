@@ -49,6 +49,11 @@ function finalizar(db, canal, estado) {
     const dono = estado.participantes.find((p) => p.lado === 'jogador').id;
     try { recompensa = concederXp(db, dono, INIMIGOS[estado.inimigo].xp, 'combate', estado.id); } catch (e) { if (!(e instanceof ErroDeFicha)) throw e; }
   }
+  // histórico do perfil: vitória, derrota ou fuga (a luta abandonada pela staff não conta). combate_id único = nunca registra duas vezes
+  const jogador = estado.participantes.find((p) => p.lado === 'jogador');
+  const resultado = estado.fim.vencedor === 'jogador' ? 'vitoria' : estado.fim.fugiu ? 'fuga' : 'derrota';
+  db.prepare('INSERT OR IGNORE INTO combat_log (combate_id, discord_id, inimigo, resultado, xp, rodadas, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(estado.id, jogador.id, estado.inimigo, resultado, recompensa && !recompensa.duplicate ? recompensa.pago : 0, estado.rodada ?? 0, Date.now());
   db.prepare('DELETE FROM combats WHERE channel_id = ?').run(canal);
   return recompensa;
 }

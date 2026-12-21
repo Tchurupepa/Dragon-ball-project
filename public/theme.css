@@ -541,7 +541,11 @@ html.travado { overflow: hidden; padding-right: var(--sb, 0px); }
 
 /* Conquistas: a sala da casa do Gohan. A imagem é o fundo da "cena"; troféus e plaquinhas ficam em % dela e as medidas usam cqw (largura da cena), então tudo acompanha o tamanho. */
 .sala-janela { position: relative; width: 100%; max-width: 1180px; margin: 14px auto 0; overflow: hidden; border: 2px solid #0a0503; border-radius: 18px; background: #3a2208; aspect-ratio: 1672 / 941; }
-.cena { position: absolute; inset: 0; container-type: inline-size; transform-origin: 0 0; background: #3a2208 url("/img/sala.jpg") center / 100% 100% no-repeat; }
+.sala-cena { position: absolute; inset: 0; container-type: inline-size; transform-origin: 0 0; transition: transform 1s cubic-bezier(.65, 0, .35, 1); will-change: transform; }
+/* Duas camadas: o fundo (parede, LEDs, poeira) e a frente (troféus) */
+.fundo, .frente { position: absolute; inset: 0; transition: filter .8s; }
+.fundo { background: #3a2208 url("/img/sala.jpg") center / 100% 100% no-repeat; }
+.frente { pointer-events: none; } .frente > * { pointer-events: auto; }
 /* O troféu é uma caixa cuja BASE fica exatamente no tampo da prateleira (top = y do tampo; a caixa sobe a partir dele) */
 .trofeu { --s: 3.3; --larg: 1.5; position: absolute; z-index: 2; width: calc(var(--s) * var(--larg) * 1cqw); height: calc(var(--s) * 1cqw); padding: 0; border: 0; background: none; color: #fff; cursor: pointer; transform: translate(-50%, -100%); min-height: 0; min-width: 0; }
 .trofeu:focus-visible, .redoma:focus-visible { outline: 3px solid var(--esfera); outline-offset: 4px; border-radius: 10px; }
@@ -571,14 +575,6 @@ html.travado { overflow: hidden; padding-right: var(--sb, 0px); }
 .raio { position: absolute; z-index: 3; left: 50%; top: -420%; width: 160%; height: 640%; margin-left: -80%; opacity: 0; pointer-events: none; mix-blend-mode: screen; background: linear-gradient(90deg, transparent, rgb(255 246 210 / .95), transparent); }
 .faisca { position: absolute; left: 50%; top: 50%; z-index: 3; width: 7px; height: 7px; border-radius: 50%; background: #ffd25a; pointer-events: none; }
 .nova-selo { position: absolute; z-index: 4; top: -1.2cqw; left: 50%; transform: translateX(-50%); padding: .1cqw .7cqw; border-radius: 999px; background: var(--areia); color: #1c1100; font: 800 .75cqw var(--corpo); letter-spacing: .08em; text-transform: uppercase; pointer-events: none; }
-/* Painel de detalhes (provisório até o zoom de câmera) */
-.insp { display: grid; grid-template-columns: 1fr 1.1fr; gap: 20px; width: 100%; height: 100%; padding: 26px; border: 3px solid var(--linha); border-radius: 22px; background: radial-gradient(ellipse at 28% 0%, rgb(255 236 180 / .2), transparent 55%), linear-gradient(160deg, #2a1a0e, #120a05); color: #fff; box-shadow: 0 34px 64px rgb(0 0 0 / .65); } .insp.feita { border-color: var(--areia); }
-.insp-palco { display: grid; place-items: center; align-content: center; perspective: 800px; }
-.giro { --rx: 0deg; --ry: 0deg; display: grid; place-items: center; transform: rotateX(var(--rx)) rotateY(var(--ry)); transform-style: preserve-3d; transition: transform .12s ease-out; }
-.insp-palco .figura { width: 230px; height: 230px; } .insp-palco .figura .sombra { filter: drop-shadow(0 14px 10px rgb(0 0 0 / .6)); }
-.pedestal.grande { width: 210px; height: 26px; margin-top: -8px; background: linear-gradient(#55555e, #222227); clip-path: polygon(8% 0, 92% 0, 100% 100%, 0 100%); }
-.insp-info { display: grid; align-content: center; gap: 12px; } .insp-info .selo { justify-self: start; }
-.insp-info h3 { margin: 0; font: 400 2.2rem/1.05 var(--dragao); letter-spacing: .03em; } .insp-info p { margin: 0; color: var(--suave); line-height: 1.55; }
 .conq-prog { display: grid; gap: 6px; } .conq-prog small { color: var(--suave); }
 .scouter { display: flex; align-items: center; }
 .sc-haste { width: 38px; height: 10px; margin-right: -3px; border-radius: 5px 0 0 5px; background: linear-gradient(#3a3a44, #1a1a20); }
@@ -586,5 +582,29 @@ html.travado { overflow: hidden; padding-right: var(--sb, 0px); }
 .sc-lente::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(rgb(0 0 0 / .14) 0 1px, transparent 1px 3px); }
 .sc-lente small { font-size: .62rem; letter-spacing: .25em; text-transform: uppercase; opacity: .8; }
 .sc-linha { display: flex; align-items: baseline; gap: 6px; } .sc-num { font: 400 2.3rem/1 var(--dragao); letter-spacing: .05em; } .sc-total { font-weight: 700; opacity: .75; } .sc-pct { margin-left: auto; font-weight: 700; }
-@media (prefers-reduced-motion: reduce) { .palco, .giro, .redoma-viva { transition: none; } .redoma.cheia .redoma-halo, .redoma-faisca { animation: none; } }
-@media (max-width: 640px) { .insp { grid-template-columns: 1fr; grid-template-rows: auto 1fr; padding: 16px; gap: 6px; } .insp-palco .figura { width: 150px; height: 150px; } .pedestal.grande { width: 140px; height: 18px; } .insp-info h3 { font-size: 1.7rem; } .sc-lente { min-width: 150px; } }
+@media (prefers-reduced-motion: reduce) { .palco, .redoma-viva, .sala-cena, .fundo, .frente { transition: none; } .led, .po, .brilho { animation: none; } .redoma.cheia .redoma-halo, .redoma-faisca { animation: none; } }
+@media (max-width: 640px) { .sc-lente { min-width: 150px; } .painel-zoom { left: 4%; right: 4%; top: auto; bottom: 4%; width: auto; transform: none; } }
+/* Ambiente: reflexo nos conquistados, LEDs pulsando, poeira na luz da janela, hover */
+.brilho { position: absolute; inset: 0; pointer-events: none; -webkit-mask-size: contain; mask-size: contain; -webkit-mask-position: 50% 100%; mask-position: 50% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; background: linear-gradient(105deg, transparent 42%, rgb(255 255 255 / .85) 50%, transparent 58%) 150% 0 / 250% 100% no-repeat; animation: brilho-passa 7s ease-in-out infinite; animation-delay: var(--atraso, 0s); }
+@keyframes brilho-passa { 0% { background-position: 150% 0; } 16%, 100% { background-position: -50% 0; } }
+.trofeu:hover .palco, .trofeu:focus-visible .palco { filter: brightness(1.2) drop-shadow(0 0 .4cqw rgb(255 215 110 / .75)); }
+.led { position: absolute; height: .3cqw; transform: translateY(-50%); background: linear-gradient(90deg, transparent, rgb(255 238 175 / .95) 10%, rgb(255 238 175 / .95) 90%, transparent); animation: led-pulsa 4s ease-in-out infinite; pointer-events: none; mix-blend-mode: screen; }
+.led::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 2.4cqw; background: linear-gradient(rgb(255 205 100 / .2), transparent); }
+@keyframes led-pulsa { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+.po { position: absolute; border-radius: 50%; background: rgb(255 246 214 / .85); opacity: 0; pointer-events: none; animation: flutua linear infinite; }
+@keyframes flutua { 0% { opacity: 0; transform: translate(0, 0); } 20%, 75% { opacity: .7; } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)); } }
+/* Zoom de câmera: o resto da sala fica desfocado e escuro, a luz sobre o troféu fica mais forte e o painel aparece ao lado */
+.zoom-vinheta { position: absolute; inset: 0; z-index: 4; pointer-events: none; opacity: 0; transition: opacity .8s; background: radial-gradient(ellipse at 50% 50%, transparent 36%, rgb(10 5 0 / .68)); }
+.sala-janela.zoom .zoom-vinheta { opacity: 1; }
+.sala-janela.zoom .fundo { filter: blur(2.5px) brightness(.7); }
+.trofeu, .redoma { transition: filter .8s; }
+.sala-janela.zoom .trofeu:not(.alvo), .sala-janela.zoom .redoma:not(.alvo), .sala-janela.zoom .placa-escovada { filter: blur(1.5px) brightness(.68); }
+.trofeu.alvo, .redoma.alvo { z-index: 3; }
+.foco { position: absolute; z-index: 1; width: 11cqw; height: 12cqw; transform: translate(-50%, -100%); pointer-events: none; opacity: 0; transition: opacity .8s .3s; clip-path: polygon(40% 0, 60% 0, 100% 100%, 0 100%); background: linear-gradient(rgb(255 244 205 / .55), rgb(255 244 205 / 0)); }
+.sala-janela.zoom .foco { opacity: calc(var(--fh, 1)); }
+.painel-zoom { position: absolute; z-index: 6; left: 60%; top: 50%; width: min(330px, 34%); transform: translateY(-50%); display: grid; gap: 10px; padding: 18px 20px; border: 2px solid var(--areia); border-radius: 16px; background: rgb(20 12 5 / .88); color: #fff; opacity: 0; pointer-events: none; transition: opacity .45s; }
+.painel-zoom.on { opacity: 1; pointer-events: auto; }
+.painel-zoom .selo { justify-self: start; } .painel-zoom h3 { margin: 0; font: 400 1.8rem/1.05 var(--dragao); letter-spacing: .03em; } .painel-zoom p { margin: 0; color: var(--suave); line-height: 1.5; }
+.zoom-voltar { position: absolute; z-index: 7; left: 14px; top: 14px; min-height: 40px; padding: 0 18px; border: 1px solid var(--areia); border-radius: 999px; background: rgb(0 0 0 / .65); color: var(--areia); font: 800 .85rem var(--corpo); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity .4s .5s; }
+.sala-janela.zoom .zoom-voltar { opacity: 1; pointer-events: auto; } .zoom-voltar:hover { background: var(--areia); color: #1c1100; }
+.sala-janela.zoom .trofeu, .sala-janela.zoom .redoma { cursor: pointer; }

@@ -415,7 +415,6 @@
 
   // ---- Conquistas: a estante de troféus ----
   const CONQ_CHAVE = 'dbz.conquistasVistas';
-  let conqAberta = false;
   /** Quais conquistas feitas o jogador já viu (só neste navegador). Na primeira visita tudo conta como visto; depois, o que sair novo ganha o selo "Nova". */
   function conquistasVistas(c) {
     const feitas = c.conquistas.filter((x) => x.feita).map((x) => x.id);
@@ -436,13 +435,20 @@
     primeiro_sangue: ['luva', 'bronze'], veterano: ['cinturao', 'prata'], lenda_do_ringue: ['taca', 'ouro'], quem_foge: ['tenis', 'bronze'],
     primeiro_passo: ['pergaminho', 'bronze'], estudante: ['livro', 'prata'], mestre_de_arvore: ['mapa', 'ouro'],
     aprendiz: ['bronze', 'bronze'], guerreiro: ['prata', 'prata'], elite: ['ouro', 'ouro'],
-    sorte_de_lenda: ['cristal', 'diamante'], traco_raro: ['moeda', 'ouro'],
+    sorte_de_lenda: ['cristal', 'diamante'], traco_raro: ['moeda', 'ouro'], esfera_dragao: ['esfera', 'ouro'],
   };
   /** O objeto da conquista. Bloqueada (ou nova, ainda não revelada): a mesma imagem como silhueta escura (CSS .bloqueado). */
   function figuraDe(x, pre = false) {
     if (x.id === 'esfera_dragao') return el('div', { class: 'figura' }, esferaDe('lendaria'));
     const arquivo = (TROFEUS[x.id] ?? ['moeda'])[0];
     return el('div', { class: 'figura' }, el('img', { class: `obj${x.feita && !pre ? '' : ' bloqueado'}`, src: `/img/trofeus/${arquivo}.png`, alt: '', draggable: 'false' }));
+  }
+  /** O reflexo que passa de tempos em tempos pelo objeto (a máscara é a própria imagem, então o brilho tem o formato dele). */
+  function brilhoDe(x) {
+    const arquivo = (TROFEUS[x.id] ?? ['moeda'])[0];
+    const b = el('span', { class: 'brilho', 'aria-hidden': 'true' });
+    b.style.webkitMaskImage = b.style.maskImage = `url(/img/trofeus/${arquivo}.png)`;
+    return b;
   }
   /** As conquistas mais difíceis (meta maior) ficam um pouco maiores. */
   const escalaDe = (meta) => 0.8 + 0.55 * (Math.log10(Math.max(1, meta)) / Math.log10(50));
@@ -461,6 +467,7 @@
     const img = palco.querySelector('.obj'); const fig = palco.querySelector('.figura');
     const fim = () => {
       botao.classList.remove('nova', 'pre'); botao.querySelector('.nova-selo')?.remove(); marcarVista(x.id);
+      botao.querySelector('.palco').append(brilhoDe(x));
       const prat = botao.closest('.prateleira');
       if (prat && !prat.querySelector('.trofeu:not(.feita), .trofeu.pre')) prat.classList.add('completa');
     };
@@ -480,59 +487,6 @@
     fig.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(360deg)' }], { duration: 1100, easing: 'cubic-bezier(.3,.7,.3,1)' });
     await esperar(950);
     vidro?.remove(); fim();
-  }
-  /** Inspecionar: o fundo escurece, o troféu vem para o centro e gira em 3D com o mouse; ao lado, os dados da conquista. */
-  function inspecionar(origem, x) {
-    if (conqAberta) return;
-    conqAberta = true;
-    const rect = origem.getBoundingClientRect();
-    const estreito = window.innerWidth < 640;
-    const W = Math.min(780, window.innerWidth * 0.94), H = estreito ? Math.min(600, window.innerHeight * 0.9) : 440;
-    const pct = x.feita ? 100 : Math.round((x.atual / x.meta) * 100);
-    const cheia = el('span', { class: 'meta-cheia' }); cheia.style.width = `${pct}%`;
-    const giro = el('div', { class: 'giro' }, figuraDe(x));
-    const painel = el('article', { class: `insp${x.feita ? ' feita' : ''}`, 'aria-label': x.nome },
-      el('div', { class: 'insp-palco' }, giro, el('span', { class: 'pedestal grande', 'aria-hidden': 'true' })),
-      el('div', { class: 'insp-info' },
-        el('span', { class: 'selo' }, `${materialDe(x).nome} · ${x.feita ? 'Conquistada' : 'Em andamento'}`),
-        el('h3', {}, x.nome), el('p', {}, x.descricao),
-        el('div', { class: 'conq-prog' }, el('span', { class: 'meta-barra' }, cheia), el('small', {}, x.feita ? `${x.meta} de ${x.meta} · missão cumprida!` : `${x.atual} de ${x.meta} · faltam ${x.meta - x.atual}`))));
-    const voo = el('div', { class: 'carta-voo sala-voo' }, painel);
-    voo.style.width = `${W}px`; voo.style.height = `${H}px`;
-    const escuro = el('div', { class: 'lift-escuro' });
-    const voltar = el('button', { type: 'button', class: 'lift-voltar' }, 'Voltar à sala');
-    document.body.append(escuro, voo, voltar);
-    travarRolagem(true);
-    origem.classList.add('descolada');
-    requestAnimationFrame(() => escuro.classList.add('on'));
-    const tx = (window.innerWidth - W) / 2, ty = (window.innerHeight - H) / 2;
-    const ini = `translate(${rect.left + rect.width / 2 - W * 0.12}px, ${rect.top}px) scale(.24)`;
-    const dur = reduzMovimento() ? 1 : 750;
-    voo.animate([
-      { transform: ini, opacity: 0, offset: 0 },
-      { transform: `translate(${tx}px, ${ty - 30}px) scale(1.04)`, opacity: 1, offset: 0.62 },
-      { transform: `translate(${tx}px, ${ty}px) scale(1)`, opacity: 1, offset: 1 },
-    ], { duration: dur, easing: 'cubic-bezier(.25,.8,.3,1)', fill: 'forwards' });
-    if (!reduzMovimento()) giro.animate([{ transform: 'rotateY(-300deg)' }, { transform: 'rotateY(0deg)' }], { duration: dur + 200, easing: 'cubic-bezier(.2,.8,.3,1)' });
-    const mexe = (e) => { // o mouse gira o troféu em torno do centro da tela
-      const nx = (e.clientX / window.innerWidth - 0.5) * 2, ny = (e.clientY / window.innerHeight - 0.5) * 2;
-      giro.style.setProperty('--ry', `${(nx * 34).toFixed(1)}deg`); giro.style.setProperty('--rx', `${(-ny * 22).toFixed(1)}deg`);
-    };
-    document.addEventListener('pointermove', mexe);
-    let fechando = false;
-    const fechar = async () => {
-      if (fechando) return; fechando = true;
-      document.removeEventListener('keydown', teclas); document.removeEventListener('pointermove', mexe);
-      escuro.classList.remove('on'); voltar.classList.add('some');
-      const vai = voo.animate([{ transform: `translate(${tx}px, ${ty}px) scale(1)`, opacity: 1 }, { transform: ini, opacity: 0 }], { duration: reduzMovimento() ? 1 : 520, easing: 'cubic-bezier(.5,0,.25,1)', fill: 'forwards' });
-      await vai.finished.catch(() => {});
-      origem.classList.remove('descolada');
-      escuro.remove(); voo.remove(); voltar.remove();
-      travarRolagem(false); conqAberta = false;
-    };
-    const teclas = (e) => { if (e.key === 'Escape') fechar(); };
-    document.addEventListener('keydown', teclas);
-    escuro.addEventListener('click', fechar); voltar.addEventListener('click', fechar);
   }
   /** Números que sobem até o valor final (o scouter). */
   function contar(no, alvo, digitos, sufixo = '') {
@@ -577,20 +531,25 @@
     return b;
   }
 
+  // Luzes de LED sob cada prateleira (y em % da imagem); nas duas de baixo a redoma tapa o meio, então a faixa é partida.
+  const LEDS = [[20.1, false], [29.8, false], [39.3, true], [48.8, true]];
+
   function visaoConquistas(c) {
     const feitas = c.conquistas.filter((x) => x.feita).length;
     const vistas = conquistasVistas(c);
     const novas = [];
+    const dadosDe = new Map(); // botão -> conquista (para o zoom)
     const trofeu = (x) => {
       const nova = x.feita && !vistas.has(x.id);
       const b = el('button', {
-        type: 'button', class: `trofeu${x.feita ? ' feita' : ''}${nova ? ' nova pre' : ''}`, onclick: (e) => inspecionar(e.currentTarget, x), 'data-nome': x.nome,
-        'aria-label': `${x.nome}, ${materialDe(x).nome}: ${x.feita ? 'conquistada' : `${x.atual} de ${x.meta}`}. Abrir detalhes`,
-      }, el('div', { class: 'palco' }, figuraDe(x, nova)), el('span', { class: 'sombra-chao', 'aria-hidden': 'true' }),
+        type: 'button', class: `trofeu${x.feita ? ' feita' : ''}${nova ? ' nova pre' : ''}`, onclick: (e) => zoomPara(e.currentTarget), 'data-nome': x.nome,
+        'aria-label': `${x.nome}, ${materialDe(x).nome}: ${x.feita ? 'conquistada' : `${x.atual} de ${x.meta}`}. Aproximar a câmera`,
+      }, el('div', { class: 'palco' }, figuraDe(x, nova), x.feita && !nova ? brilhoDe(x) : null), el('span', { class: 'sombra-chao', 'aria-hidden': 'true' }),
       x.feita ? null : el('span', { class: 'prog-tag' }, `${x.atual}/${x.meta}`), nova ? el('span', { class: 'nova-selo' }, 'Nova') : null);
       const rank = (escalaDe(x.meta) - 0.8) / 0.55; // 0 (meta pequena) a 1 (meta grande)
       b.style.setProperty('--s', (3.3 * (0.92 + 0.16 * rank)).toFixed(2));
       b.style.setProperty('--atraso', `${(Math.random() * 7).toFixed(1)}s`);
+      dadosDe.set(b, x);
       if (nova) novas.push([b, x]);
       return b;
     };
@@ -602,10 +561,69 @@
     const placas = PLACAS_SALA.map(([nome, lado, y]) => {
       const p = el('span', { class: `placa-escovada ${lado}` }, nome); p.style.top = `calc(${y}% + .18cqw)`; return p;
     });
-    const cena = el('div', { class: 'cena' }, placas, naEstante, esferaDaRedoma(feitas, c.conquistas.length, (origem) => inspecionar(origem, {
-      id: 'esfera_dragao', nome: 'Esfera do Dragão de 4 Estrelas', descricao: 'Fica na redoma do pedestal e se enche de brilho conforme você completa as conquistas. A 100%, ela brilha forte.',
-      atual: feitas, meta: c.conquistas.length, feita: feitas === c.conquistas.length })));
-    const janela = el('div', { class: 'sala-janela' }, cena);
+    const total = c.conquistas.length;
+    const redoma = esferaDaRedoma(feitas, total, (origem) => zoomPara(origem));
+    dadosDe.set(redoma, { id: 'esfera_dragao', nome: 'Esfera do Dragão de 4 Estrelas', descricao: 'Fica na redoma do pedestal e se enche de brilho conforme você completa as conquistas. A 100%, ela brilha forte com partículas douradas.', atual: feitas, meta: total, feita: feitas === total });
+    // Ambiente: LEDs pulsando sob as prateleiras e poeira flutuando na luz da janela (no fundo)
+    const leds = LEDS.flatMap(([y, partida], i) => (partida ? [[33.4, 12.4], [54.9, 11.5]] : [[33.4, 33]]).map(([x, l]) => {
+      const n = el('span', { class: 'led', 'aria-hidden': 'true' }); n.style.left = `${x}%`; n.style.width = `${l}%`; n.style.top = `${y}%`; n.style.animationDelay = `${-i * 0.9}s`; return n;
+    }));
+    const poeira = Array.from({ length: 26 }, () => {
+      const p = el('span', { class: 'po', 'aria-hidden': 'true' });
+      p.style.left = `${2 + Math.random() * 38}%`; p.style.top = `${12 + Math.random() * 62}%`;
+      const s = 0.18 + Math.random() * 0.3; p.style.width = p.style.height = `${s}cqw`;
+      p.style.setProperty('--dx', `${(Math.random() - 0.5) * 3}cqw`); p.style.setProperty('--dy', `${-1 - Math.random() * 3}cqw`);
+      p.style.animationDuration = `${9 + Math.random() * 11}s`; p.style.animationDelay = `${-Math.random() * 18}s`;
+      return p;
+    });
+    const foco = el('span', { class: 'foco', 'aria-hidden': 'true' });
+    const fundo = el('div', { class: 'fundo', 'aria-hidden': 'true' }, leds, poeira);
+    const frente = el('div', { class: 'frente' }, placas, naEstante, redoma, foco);
+    const cena = el('div', { class: 'sala-cena' }, fundo, frente);
+    const painel = el('aside', { class: 'painel-zoom', 'aria-live': 'polite' });
+    const voltar = el('button', { type: 'button', class: 'zoom-voltar', onclick: () => sairDoZoom() }, '‹ Voltar à sala');
+    const janela = el('div', { class: 'sala-janela' }, cena, el('span', { class: 'zoom-vinheta', 'aria-hidden': 'true' }), painel, voltar);
+
+    // ---- Zoom de câmera: a cena inteira (fundo e troféus juntos) recebe scale + translate até o troféu ficar no centro ----
+    let alvo = null, painelTimer = null;
+    const mostrarPainel = (x, demora) => {
+      clearTimeout(painelTimer); painel.classList.remove('on');
+      painelTimer = setTimeout(() => {
+        const cheia = el('span', { class: 'meta-cheia' }); cheia.style.width = `${x.feita ? 100 : Math.round((x.atual / x.meta) * 100)}%`;
+        painel.replaceChildren(el('span', { class: 'selo' }, `${materialDe(x).nome} · ${x.feita ? 'Conquistada' : 'Em andamento'}`), el('h3', {}, x.nome), el('p', {}, x.descricao),
+          el('div', { class: 'conq-prog' }, el('span', { class: 'meta-barra' }, cheia), el('small', {}, x.feita ? `${x.meta} de ${x.meta} · missão cumprida!` : `${x.atual} de ${x.meta} · faltam ${x.meta - x.atual}`)));
+        painel.classList.add('on');
+      }, demora);
+    };
+    const enquadrar = (botao) => { // calcula o translate/scale que põe o troféu no centro do quadro
+      const W = cena.clientWidth, H = cena.clientHeight;
+      const ehRedoma = botao.classList.contains('redoma');
+      const cx = (parseFloat(botao.style.left) / 100) * W;
+      const cy = (parseFloat(botao.style.top) / 100) * H - (ehRedoma ? 0 : botao.offsetHeight / 2);
+      const k = Math.min(3, Math.max(2.5, 240 / Math.max(1, botao.offsetHeight)));
+      const tx = Math.min(0, Math.max(W - W * k, W / 2 - cx * k)), ty = Math.min(0, Math.max(H - H * k, H / 2 - cy * k));
+      cena.style.transform = `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${k.toFixed(3)})`;
+      foco.style.left = `${botao.style.left}`; foco.style.top = `${botao.style.top}`;
+      foco.style.setProperty('--fh', ehRedoma ? '0' : '1');
+    };
+    const teclas = (e) => { if (!janela.isConnected) { document.removeEventListener('keydown', teclas); return; } if (e.key === 'Escape' && alvo) sairDoZoom(); };
+    function zoomPara(botao) {
+      const x = dadosDe.get(botao); if (!x) return;
+      const primeiro = !alvo;
+      alvo?.classList.remove('alvo'); alvo = botao; botao.classList.add('alvo');
+      if (primeiro) { janela.classList.add('zoom'); document.addEventListener('keydown', teclas); janela.scrollIntoView({ behavior: reduzMovimento() ? 'auto' : 'smooth', block: 'center' }) }
+      enquadrar(botao); mostrarPainel(x, reduzMovimento() ? 0 : 950); // o painel aparece quando a câmera termina de chegar
+      if (primeiro) voltar.focus({ preventScroll: true });
+    }
+    function sairDoZoom() {
+      if (!alvo) return;
+      clearTimeout(painelTimer); painel.classList.remove('on');
+      alvo.classList.remove('alvo'); alvo = null; janela.classList.remove('zoom'); cena.style.transform = '';
+      document.removeEventListener('keydown', teclas);
+    }
+    janela.addEventListener('click', (e) => { if (alvo && !e.target.closest('.trofeu, .redoma, .painel-zoom, .zoom-voltar')) sairDoZoom(); });
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (alvo) enquadrar(alvo); }).observe(janela);
+
     if (novas.length) { // a animação de desbloqueio toca quando o troféu novo aparece na tela
       const obs = new IntersectionObserver((itens) => {
         for (const i of itens) {
@@ -616,7 +634,7 @@
       }, { threshold: 0.7 });
       novas.forEach(([b]) => obs.observe(b));
     }
-    return el('section', { class: 'cartao' }, el('div', { class: 'cartao-topo' }, el('h2', { class: 'rotulo-caps grande' }, 'Sala de troféus'), scouter(feitas, c.conquistas.length)),
+    return el('section', { class: 'cartao' }, el('div', { class: 'cartao-topo' }, el('h2', { class: 'rotulo-caps grande' }, 'Sala de troféus'), scouter(feitas, total)),
       janela, extras.length ? el('div', { class: 'sala-extras' }, extras) : null);
   }
   const RESULTADO = { vitoria: ['Vitória', 'ganhou'], derrota: ['Derrota', 'perdeu'], fuga: ['Fuga', 'fugiu'] };

@@ -77,6 +77,10 @@
     CORACAO: [['path', { d: 'M8 13.5S2.5 10.2 2.5 6.3A2.9 2.9 0 018 5a2.9 2.9 0 015.5 1.3C13.5 10.2 8 13.5 8 13.5z' }]],
     CHAMA: [['path', { d: 'M8 14c-2.6 0-4-1.7-4-3.8 0-2 1.4-3 2.2-4.7C6.8 4.3 7.4 3 7.2 2c2.4 1.2 4.8 3.7 4.8 8.2 0 2-1.4 3.8-4 3.8z' }], ['path', { d: 'M8 14c-1.1 0-1.8-.8-1.8-1.8 0-1.2 1-1.7 1.8-3 .8 1.3 1.8 1.8 1.8 3 0 1-.7 1.8-1.8 1.8z' }]],
     OLHO: [['path', { d: 'M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z' }], ['circle', { cx: 8, cy: 8, r: 2.2 }]],
+    CAMISA: [['path', { d: 'M5.5 2.5L2 5l1.8 2.4L5 6.6V13.5h6V6.6l1.2.8L14 5l-3.5-2.5C10 3.4 9.1 4 8 4s-2-.6-2.5-1.5z' }]],
+    CALCA: [['path', { d: 'M4.5 2h7l.8 12h-3.3L8 7.5 7 14H3.7z' }]],
+    BOTA: [['path', { d: 'M5.5 2.5H9V8l4.5 1.8V13H3V9.5z' }]],
+    ANEL: [['circle', { cx: 8, cy: 10, r: 3.5 }], ['path', { d: 'M6.3 4.3L8 2.3l1.7 2' }]],
     ESTRELA: [['path', { d: 'M8 2l1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2 4.4 13.1l.7-4L2.2 6.3l4-.6z' }]],
   };
   const icone = (chave) => {
@@ -272,7 +276,8 @@
         el('img', { class: 'avatar', src: c.avatar, alt: `Foto de ${c.nome} no Discord`, title: c.nome, width: 44, height: 44, referrerpolicy: 'no-referrer' }),
         el('button', { class: 'porta', type: 'button', title: 'Sair', 'aria-label': 'Sair do site', onclick: async () => { await api('/auth/logout', {}); location.reload(); } }, icone('PORTA'))),
       el('nav', { class: 'secoes', 'aria-label': 'Seções do site' },
-        SECOES.map(([id, nome]) => el('button', { type: 'button', class: `secao${id === secao ? ' ativa' : ''}`, 'aria-current': id === secao ? 'page' : false, onclick: () => irSecao(id) }, nome))),
+        ...SECOES.map(([id, nome]) => el('button', { type: 'button', class: `secao${id === secao ? ' ativa' : ''}`, 'aria-current': id === secao ? 'page' : false, onclick: () => irSecao(id) }, nome)),
+        el('span', { class: 'secoes-marca', 'aria-hidden': 'true' })),
     ];
   }
 
@@ -370,42 +375,128 @@
     });
     return s;
   }
-  /** Carta colecionável: a ficha como uma carta de dois lados. A moldura segue a raridade da variante; a carta inclina com o ponteiro e vira ao clicar. */
+  // [nome, rgb vivo (brilho), piso da soma, cor escura (borda da chama), cor viva (meio), quase branco (miolo)]
+  const AURAS = [['branca', '235 245 255', 0, '#5d6f93', '#dfeaff', '#ffffff'], ['azul', '77 179 255', 12, '#0f2f7a', '#4db3ff', '#eaf8ff'], ['dourada', '255 200 60', 32, '#8a4a00', '#ffc83c', '#fffbe0'], ['rubra', '255 90 70', 50, '#6b0f12', '#ff5a46', '#ffe9e3']];
+  /** A aura de ki (SVG animado) pela soma dos atributos: cor e tamanho crescem com ela. Usada atrás da carta do perfil e na aba Atributos. */
+  function auraDe(soma) {
+    const nivelAura = AURAS.reduce((n, a, i) => (soma >= a[2] ? i : n), 0);
+    const [nomeAura, rgb, piso, corEscura, corViva, corMiolo] = AURAS[nivelAura], proxima = AURAS[nivelAura + 1] ?? null;
+    const k = 0.6 + Math.min(soma, 60) / 60 * 0.6; // intensidade: sobe com a soma dos atributos
+  // Aura de ki em SVG, desenhada por código: 12 chamas em forma de gota/língua (cada uma com tamanho, inclinação e curva próprios), cada uma em 3 camadas chapadas
+    // (escura por fora, viva no meio, quase branca por dentro) e 4 quadros que se alternam a ~12 fps; mais raios, linhas de vento e partículas subindo.
+    // As coordenadas seguem a carta num quadro fixo de 400 x 695 (o SVG estica junto com a coluna).
+    let semente = 11; const alea = () => { semente = (semente * 9301 + 49297) % 233280; return semente / 233280; };
+    const gota = (w, h, lean) => { const bw = w / 2; return `M${-bw} 0C${-bw} ${-h * 0.34} ${-bw * 0.3 + lean * 0.3} ${-h * 0.64} ${lean} ${-h}C${bw * 0.3 + lean * 0.6} ${-h * 0.58} ${bw} ${-h * 0.32} ${bw} 0Q0 ${w * 0.26} ${-bw} 0Z`; };
+    const FORMAS = [[1, 1, 0], [1.16, 0.93, 9], [0.9, 1.07, -8], [1.07, 0.97, 5]]; // [altura, largura, desvio da ponta] de cada quadro
+    // x, y da base, giro, largura, altura, curvatura: grandes em cima e nos ombros, médias nos lados, uma pequena embaixo
+    const CHAMAS = [[84, 142, -9, 46, 112, -10], [150, 140, -3, 56, 150, 12], [214, 138, 2, 64, 184, -6], [281, 141, 5, 54, 136, 14], [340, 143, 11, 44, 100, -12],
+      [34, 150, -42, 48, 124, 30], [366, 150, 44, 50, 118, -28], [24, 270, -66, 40, 84, 24], [24, 430, -76, 34, 62, 18], [376, 290, 68, 38, 88, -22], [376, 450, 79, 32, 58, -16], [58, 628, -84, 26, 34, 12]];
+    const chamas = svg('g', { class: 'fx-chamas' });
+    CHAMAS.forEach(([x, y, rot, w, h, lean], i) => {
+      const g = svg('g', { class: 'fx-chama', transform: `translate(${x} ${y}) rotate(${rot})` });
+      g.style.setProperty('--atr', `${-(((i * 0.137) + alea() * 0.1) % 0.333).toFixed(3)}s`);
+      for (let q = 0; q < 4; q++) {
+        const [fh, fw, fl] = FORMAS[(q + i) % 4], H = h * k * fh, W = w * (0.8 + k * 0.3) * fw, L = lean + fl * Math.sign(lean || 1);
+        const quadro = svg('g', { class: `fx-q q${q}` });
+        quadro.append(svg('path', { d: gota(W, H, L), fill: corEscura }), svg('path', { d: gota(W * 0.66, H * 0.74, L * 0.78), fill: corViva }), svg('path', { d: gota(W * 0.34, H * 0.46, L * 0.46), fill: corMiolo }));
+        g.append(quadro);
+      }
+      chamas.append(g);
+    });
+    const efeitos = svg('svg', { class: 'fx-aura', viewBox: '0 0 400 695', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    efeitos.append(chamas);
+    // linhas de vento: traços finos e brancos que sobem rápido em volta da carta
+    const vento = svg('g', { class: 'fx-vento' });
+    for (let i = 0; i < 10; i++) {
+      const x = i % 2 ? 8 + alea() * 26 : 366 + alea() * 26, y = 330 + alea() * 330, len = 46 + alea() * 60;
+      const l = svg('path', { d: `M${x.toFixed(1)} ${y.toFixed(1)}v${-len.toFixed(0)}` });
+      l.style.setProperty('--dur', `${(0.85 + alea() * 0.7).toFixed(2)}s`); l.style.setProperty('--atr', `${(-alea()).toFixed(2)}s`); vento.append(l);
+    }
+    // partículas: pontinhos de luz e pedrinhas subindo do chão
+    const particulas = svg('g', { class: 'fx-part' });
+    for (let i = 0; i < 14; i++) {
+      const x = 16 + alea() * 368, y = 640 + alea() * 40, pedra = i % 3 === 0;
+      const s = pedra ? svg('path', { d: `M${x.toFixed(1)} ${y.toFixed(1)}l${(2 + alea() * 2).toFixed(1)} -2.5l2.6 1.6l-1.4 3z`, fill: corEscura, stroke: corViva, 'stroke-width': 0.8 }) : svg('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: (1.2 + alea() * 1.6).toFixed(1), fill: corMiolo });
+      s.style.setProperty('--sobe', `${Math.round(240 + alea() * 260)}px`); s.style.setProperty('--dur', `${(2.4 + alea() * 2.8).toFixed(1)}s`); s.style.setProperty('--atr', `${(-alea() * 5).toFixed(2)}s`); particulas.append(s);
+    }
+    // raios: 2 arcos finos, brancos com contorno azul, que estalam por poucos quadros
+    const raios = svg('g', { class: 'fx-raios' });
+    for (let i = 0; i < 2; i++) {
+      let x = i ? 384 : 16, y = 230 + alea() * 200; const pts = [`${x},${y.toFixed(0)}`];
+      for (let s = 0; s < 7; s++) { x += (i ? 1 : -1) * (5 + alea() * 9); y += (alea() - 0.5) * 34; pts.push(`${x.toFixed(0)},${y.toFixed(0)}`); }
+      const arco = svg('g', { class: 'fx-raio' }); arco.append(svg('polyline', { points: pts.join(' '), class: 'raio-fora' }), svg('polyline', { points: pts.join(' '), class: 'raio-dentro' }));
+      arco.style.setProperty('--dur', `${(3.2 + i * 1.7).toFixed(1)}s`); arco.style.setProperty('--atr', `${(-i * 1.6).toFixed(1)}s`); raios.append(arco);
+    }
+    efeitos.append(vento, particulas, raios);
+    return { nomeAura, rgb, piso, proxima, efeitos };
+  }
+
+  // ---- Componentes do estilo único (Inventário + aba Atributos): painel de vidro de cantos cortados, cabeçalho laranja inclinado, abas inclinadas, botão inclinado e barras em células ----
+  /** Painel de vidro escuro (cores do tema), cantos cortados na diagonal; com `titulo`, ganha o cabeçalho laranja inclinado (e `lado`, um chip à direita). */
+  const vdPainel = (titulo, filhos, { classe = '', lado = null } = {}) => el('section', { class: `vd-painel ${classe}`.trim() },
+    titulo ? el('div', { class: 'vd-cabeca' }, el('h2', {}, titulo), lado) : null, el('div', { class: 'vd-corpo' }, filhos));
+  /** Abas inclinadas, iguais às do Inventário. `lista` = [[id, nome], ...]. */
+  const vdAbas = (lista, ativa, aoEscolher, rotulo) => el('nav', { class: 'vd-abas', 'aria-label': rotulo },
+    lista.map(([id, nome]) => el('button', { type: 'button', class: id === ativa ? 'ativa' : '', 'aria-current': id === ativa ? 'true' : false, onclick: () => aoEscolher(id) }, nome)));
+  /** Botão inclinado do site. */
+  const vdBotao = (texto, aoClicar, classe = '') => el('button', { type: 'button', class: `vd-botao ${classe}`.trim(), onclick: aoClicar }, el('span', {}, texto));
+  /** Barra de progresso em células inclinadas (como a dos atributos). A cor vem de `--cor` (ou o laranja do site). */
+  const vdCelulas = (valor, maximo, { n = 12, cor = null, rotulo = '' } = {}) => {
+    const acesas = maximo > 0 ? Math.max(valor > 0 ? 1 : 0, Math.round((Math.min(valor, maximo) / maximo) * n)) : 0;
+    const s = el('span', { class: 'vd-celulas', role: 'img', 'aria-label': rotulo || `${valor} de ${maximo}` }, Array.from({ length: n }, (_, i) => el('span', { class: `vd-cel${i < acesas ? ' on' : ''}` })));
+    if (cor) s.style.setProperty('--cor', cor);
+    return s;
+  };
+  /** Ícone "?" redondo com a explicação numa dica (passa o mouse ou foca com o teclado). */
+  const vdAjuda = (texto) => el('button', { type: 'button', class: 'vd-ajuda', 'aria-label': texto, 'data-dica': texto }, '?');
+
+  const ICONE_ATRIBUTO = { forca: 'PUNHO', velocidade: 'RAIO', vitalidade: 'CORACAO', reserva_ki: 'CHAMA', tecnica: 'OLHO' };
+
+  /** Carta colecionável: a foto da ficha ocupa a carta toda, com moldura grossa na cor da raridade, aura de ki atrás, brilho holográfico e inclinação 3D que acompanham o ponteiro. */
   function visaoCarta(c, poder) {
     const rar = (c.varianteRaridade ?? 'Comum').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const classe = ['comum', 'rara', 'epica', 'lendaria'].includes(rar) ? rar : 'comum';
-    const retrato = el('img', { src: `/img/racas/${c.racaId}.png`, alt: '', width: 300, height: 300 });
-    retrato.addEventListener('error', () => retrato.remove());
-    const arte = el('div', { class: 'carta-arte' }, el('img', { class: 'carta-esfera', src: ESFERA, alt: '', width: 120, height: 120 }), retrato,
-      el('span', { class: 'carta-faixa' }, [c.raca, c.variante].filter(Boolean).join(' · ')));
-    const stat = (nome, valor, cls) => el('div', { class: `carta-stat ${cls}` }, el('small', {}, nome), el('strong', {}, String(valor)));
-    const frente = el('article', { class: `carta r-${classe}`, 'aria-label': `Carta de ${c.nome}` },
-      el('div', { class: 'carta-brilho', 'aria-hidden': 'true' }),
-      el('header', { class: 'carta-topo' }, el('h2', {}, c.nome), el('span', { class: 'carta-nivel' }, el('small', {}, 'Nv'), el('strong', {}, String(c.nivel)))),
-      arte,
-      el('p', { class: 'carta-tipo' }, el('span', {}, c.grau), el('span', { class: 'carta-raridade' }, c.varianteRaridade ?? 'Comum')),
-      el('div', { class: 'carta-stats' }, stat('Vida', c.vidaMax, 'vida'), stat('Ki', c.kiMax, 'ki'), stat('Fôlego', c.folegoMax, 'folego')),
-      el('ul', { class: 'carta-atributos' }, c.atributos.map((a) => el('li', { title: a.nome }, el('small', {}, a.sigla), el('strong', {}, String(a.valor))))),
-      el('div', { class: 'carta-traco' }, c.talento ? [el('strong', {}, c.talento.nome), el('span', {}, c.talento.resumo)] : el('span', {}, 'Sem traço.')),
-      el('footer', { class: 'carta-pe' }, el('span', {}, `${c.idade} anos`), el('span', { class: 'carta-poder', title: dicaDoPoder(poder), tabindex: 0 }, icone('RAIO'), poder.total.toLocaleString('pt-BR'))));
-    const verso = el('article', { class: `carta carta-verso r-${classe}`, 'aria-label': `Verso da carta de ${c.nome}` },
-      el('header', { class: 'carta-topo' }, el('h2', {}, c.nome), el('span', { class: 'carta-raridade' }, c.varianteRaridade ?? 'Comum')),
-      el('div', { class: 'carta-bloco carta-bloco-historia' }, el('h3', { class: 'rotulo-caps' }, 'História'), el('p', { class: 'carta-historia' }, c.historia || 'Sem história escrita.')),
-      el('footer', { class: 'carta-selo' }, el('img', { src: ESFERA, alt: '', width: 36, height: 36 }), el('span', {}, `${c.raca} · ${c.grau}`)));    const par = el('div', { class: `carta-par${cartaVirada ? ' virada' : ''}` }, frente, verso);
-    const botao = el('button', { type: 'button', class: 'carta-virar', 'aria-pressed': String(cartaVirada) }, cartaVirada ? 'Ver a frente' : 'Ver o verso');
-    const virar = () => { cartaVirada = !cartaVirada; par.classList.toggle('virada', cartaVirada); botao.setAttribute('aria-pressed', String(cartaVirada)); botao.textContent = cartaVirada ? 'Ver a frente' : 'Ver o verso'; };
-    botao.addEventListener('click', virar);
+    const forca = { comum: 6, rara: 9, epica: 12, lendaria: 16 }[classe]; // a inclinação cresce com a raridade
+    const soma = c.atributos.reduce((s, a) => s + a.valor, 0);
+    const { nomeAura, rgb, efeitos } = auraDe(soma);
+    const foto = el('img', { class: 'cx-foto', src: (c.avatar ?? '').replace('size=96', 'size=512') || ESFERA, alt: `Foto de ${c.nome}`, referrerpolicy: 'no-referrer' });
+    foto.addEventListener('error', () => { if (!foto.src.endsWith(ESFERA)) foto.src = ESFERA; }, { once: true });
+    const cantos = () => ['c1', 'c2', 'c3', 'c4'].map((k) => el('i', { class: `cx-canto ${k}`, 'aria-hidden': 'true' }));
+    const raridadeTxt = c.varianteRaridade ?? 'Comum';
+    const barra = (rotulo, valor, cor) => el('li', { class: 'cx-barra' }, el('small', {}, rotulo), vdCelulas(valor, valor, { n: 14, cor, rotulo: `${rotulo} máxima ${valor}` }), el('strong', {}, String(valor)));
+    const frente = el('article', { class: `cx cx-frente r-${classe}`, 'aria-label': `Carta de ${c.nome}` },
+      el('div', { class: 'cx-miolo' }, foto, el('div', { class: 'cx-holo', 'aria-hidden': 'true' }), ...cantos(),
+        el('header', { class: 'cx-topo' },
+          el('div', {}, el('h2', {}, c.nome), el('span', { class: 'cx-rar' }, raridadeTxt)),
+          el('span', { class: 'cx-nivel' }, el('small', {}, 'NV'), el('strong', {}, String(c.nivel)))),
+        el('div', { class: 'cx-faixa' },
+          el('p', { class: 'cx-quem' }, el('strong', {}, [c.raca, c.variante].filter(Boolean).join(' · ')), el('small', {}, `${c.grau} · ${c.idade} anos`)),
+          el('ul', { class: 'cx-attrs' }, c.atributos.map((a) => el('li', { class: `a-${a.id}`, title: `${a.nome}: ${a.valor}` }, ICONE_ATRIBUTO[a.id] ? icone(ICONE_ATRIBUTO[a.id]) : null, el('small', {}, a.sigla), el('strong', {}, String(a.valor))))),
+          el('ul', { class: 'cx-barras' }, barra('Vida', c.vidaMax, '#4fd66f'), barra('Ki', c.kiMax, '#4db3ff'), barra('Fôlego', c.folegoMax, '#ffd23f')),
+          el('p', { class: 'cx-pe' },
+            el('span', { class: 'cx-traco' }, icone('ESTRELA'), c.talento ? c.talento.nome : 'Sem traço'),
+            el('span', { class: 'cx-poder', title: dicaDoPoder(poder), tabindex: 0 }, icone('RAIO'), poder.total.toLocaleString('pt-BR'))))));
+    const verso = el('article', { class: `cx cx-verso r-${classe}`, 'aria-label': `Verso da carta de ${c.nome}` },
+      el('div', { class: 'cx-miolo' }, ...cantos(),
+        el('header', { class: 'cx-topo' }, el('div', {}, el('h2', {}, c.nome), el('span', { class: 'cx-rar' }, raridadeTxt))),
+        el('div', { class: 'cx-historia' }, el('h3', {}, 'História'), el('p', {}, c.historia || 'Sem história escrita.')),
+        el('footer', { class: 'cx-selo' }, el('img', { src: ESFERA, alt: '', width: 36, height: 36 }), el('span', {}, `${c.raca} · ${c.grau}`))));
+    const par = el('div', { class: `cx-par${cartaVirada ? ' virada' : ''}` }, frente, verso);
+    const botao = vdBotao(cartaVirada ? 'Ver a frente' : 'Ver o verso', () => virar());
+    const virar = () => { cartaVirada = !cartaVirada; par.classList.toggle('virada', cartaVirada); botao.firstChild.textContent = cartaVirada ? 'Ver a frente' : 'Ver o verso'; };
     par.addEventListener('dblclick', virar);
     par.addEventListener('pointermove', (e) => {
       const r = par.getBoundingClientRect(); const x = (e.clientX - r.left) / r.width; const y = (e.clientY - r.top) / r.height;
-      par.style.setProperty('--ry', `${((x - 0.5) * 14).toFixed(1)}deg`); par.style.setProperty('--rx', `${((0.5 - y) * 14).toFixed(1)}deg`);
+      par.style.setProperty('--ry', `${((x - 0.5) * forca).toFixed(1)}deg`); par.style.setProperty('--rx', `${((0.5 - y) * forca).toFixed(1)}deg`);
       par.style.setProperty('--mx', `${(x * 100).toFixed(0)}%`); par.style.setProperty('--my', `${(y * 100).toFixed(0)}%`);
     });
     par.addEventListener('pointerleave', () => { for (const v of ['--rx', '--ry']) par.style.setProperty(v, '0deg'); });
-    return el('section', { class: 'cartao carta-palco' }, par, botao,
-      el('p', { class: 'suave pequeno carta-nota' }, 'A moldura segue a raridade da sua variante: Comum, Rara, Épica ou Lendária. Passe o mouse (ou o dedo) para inclinar e use o botão para virar.'));
+    const palco = el('div', { class: `heroi-palco carta-cena aura-${nomeAura}` }, el('div', { class: 'aura' }), efeitos, el('div', { class: 'cx-cena' }, par));
+    palco.style.setProperty('--aura-rgb', rgb);
+    return vdPainel('Carta', [palco,
+      el('div', { class: 'cx-controles' }, botao, vdAjuda('A moldura segue a raridade da sua variante: Comum, Rara, Épica ou Lendária. Passe o mouse (ou o dedo) para inclinar e o brilho acompanha; dê dois cliques ou use o botão para virar.'))],
+    { classe: 'vd-carta', lado: el('span', { class: `vd-chip r-${classe}` }, raridadeTxt) });
   }
-
   const tempoRel = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} d`; };
   const meta = (titulo, texto, pct) => { const cheia = el('span', { class: 'meta-cheia' }); cheia.style.width = `${Math.max(0, Math.min(100, pct))}%`; return el('li', { class: 'meta' }, el('div', { class: 'meta-topo' }, el('strong', {}, titulo), el('span', { class: 'suave' }, texto)), el('span', { class: 'meta-barra' }, cheia)); };
 
@@ -690,7 +781,6 @@
           visaoHistorico(c))));
     const maior = Math.max(10, ...c.atributos.map((a) => a.valor));
     // Cada atributo tem cor e ícone próprios (classe a-<id> define --cor-a); as células acesas brilham e a última solta faíscas.
-    const ICONE_ATRIBUTO = { forca: 'PUNHO', velocidade: 'RAIO', vitalidade: 'CORACAO', reserva_ki: 'CHAMA', tecnica: 'OLHO' };
     const alternar = (id) => { if (aptAbertas.has(id)) { aptAbertas.delete(id); aptAjuda = null; } else aptAbertas.add(id); render(true); };
     const fontesDe = (l) => (l.fontes.length ? l.fontes.join(' · ') : 'sem bônus agora') + (l.teto ? ` · ${l.teto}` : '');
     const aptidao = (a, ap) => {
@@ -729,39 +819,11 @@
       }, atraso);
     };
     // Coluna do personagem: a foto da ficha (avatar do Discord, ou a padrão) numa carta reta, aura de ki em chamas pelos quatro lados e, na abertura da aba, o scouter escaneando.
-    const AURAS = [['branca', '235 245 255', 0], ['azul', '77 179 255', 12], ['dourada', '255 200 60', 32], ['rubra', '255 90 70', 50]];
     const heroi = (() => {
-      const nivelAura = AURAS.reduce((n, a, i) => (soma >= a[2] ? i : n), 0);
-      const [nomeAura, rgb, piso] = AURAS[nivelAura], proxima = AURAS[nivelAura + 1] ?? null;
-      const k = 0.55 + Math.min(soma, 60) / 60 * 0.9; // intensidade: sobe com a soma dos atributos
+      const { nomeAura, rgb, piso, proxima, efeitos } = auraDe(soma);
       const palco = el('div', { class: `heroi-palco aura-${nomeAura}${subiram.length ? ' aura-pisca' : ''}` });
       palco.style.setProperty('--aura-rgb', rgb);
-      // Fogo de ki: línguas finas e pontudas coladas às bordas da carta, em três camadas (larga e lenta, média, núcleo claro e rápido).
-      // Mais altas em cima e nos lados de cima (inclinadas para cima), baixas embaixo; o tamanho cresce com a soma (k). `sem` faz o tremor de cada uma ser diferente.
-      const CAMADAS = [{ c: 'c1', w: 1.45, h: 1, dur: 2.6 }, { c: 'c2', w: 1, h: 0.86, dur: 1.7 }, { c: 'c3', w: 0.55, h: 0.62, dur: 1.15 }];
-      const lingua = (bx, by, rot, w, h, i, cam) => {
-        const f = el('span', { class: `lingua ${cam.c}` });
-        f.style.setProperty('--bx', bx); f.style.setProperty('--by', by); f.style.setProperty('--rot', `${rot}deg`);
-        f.style.setProperty('--w', `${Math.round(w * cam.w)}px`); f.style.setProperty('--h', `${Math.round(h * cam.h * k)}px`);
-        f.style.setProperty('--dur', `${(cam.dur + (i % 4) * 0.13).toFixed(2)}s`); f.style.setProperty('--atraso', `${-((i * 0.37) % cam.dur).toFixed(2)}s`);
-        return f;
-      };
-      const linguas = [];
-      for (const cam of CAMADAS) {
-        for (let i = 0; i < 15; i++) { const x = 4 + i * (92 / 14), centro = 1 - Math.abs(i - 7) / 9; linguas.push(lingua(`${x.toFixed(1)}%`, 'var(--topo)', (i - 7) * 2.2 + ((i * 7) % 5) - 2, 30, 78 + centro * 62 + (i % 3) * 18, i, cam)); }
-        for (let j = 0; j < 8; j++) {
-          const y = 5 + j * 11, alt = 1 - j * 0.085, inclina = -50 - j * 5; // do alto (alta, apontando para cima e para fora) até embaixo (baixa, lateral)
-          linguas.push(lingua('var(--lado)', `${y}%`, inclina, 26, 70 * alt + 12, j + 20, cam));
-          linguas.push(lingua('calc(100% - var(--lado))', `${y + 3}%`, -inclina, 26, 70 * alt + 12, j + 30, cam));
-        }
-        for (let i = 0; i < 7; i++) linguas.push(lingua(`${6 + i * 14.7}%`, 'calc(100% - var(--base))', 180 + (i - 3) * 4, 24, 26 + (i % 2) * 10, i + 40, cam));
-      }
-      const faiscas = Array.from({ length: 14 }, (_, i) => {
-        const f = el('span', { class: 'faisca-ki' });
-        f.style.setProperty('--x', `${8 + ((i * 37) % 84)}%`); f.style.setProperty('--dx', `${((i * 53) % 41) - 20}px`);
-        f.style.setProperty('--sobe', `${Math.round((70 + (i % 5) * 22) * k)}px`); f.style.setProperty('--dur', `${(2.2 + (i % 4) * 0.6).toFixed(1)}s`); f.style.setProperty('--atraso', `${-(i * 0.71 % 4).toFixed(2)}s`);
-        return f;
-      });      const foto = el('img', { class: 'carta-foto', src: (c.avatar ?? '').replace('size=96', 'size=512') || ESFERA, alt: `Foto de ${c.nome}`, referrerpolicy: 'no-referrer' });
+      const foto = el('img', { class: 'carta-foto', src: (c.avatar ?? '').replace('size=96', 'size=512') || ESFERA, alt: `Foto de ${c.nome}`, referrerpolicy: 'no-referrer' });
       foto.addEventListener('error', () => { if (!foto.src.endsWith(ESFERA)) foto.src = ESFERA; }, { once: true });
       const moldura = el('div', { class: 'carta-moldura' }, foto);
       const poderTotal = poder.total.toLocaleString('pt-BR');
@@ -771,7 +833,7 @@
       if (escanear && !reduzido) moldura.append(el('div', { class: 'scan-mira', 'aria-hidden': 'true' },
         el('i', { class: 'scan-linha' }), el('i', { class: 'canto c1' }), el('i', { class: 'canto c2' }), el('i', { class: 'canto c3' }), el('i', { class: 'canto c4' }),
         el('span', { class: 'scan-txt t1' }, 'ANALISANDO ▮'), el('span', { class: 'scan-txt t2' }, 'KI LOCK 00:03'), el('span', { class: 'scan-txt t3' }, 'ID ' + String(c.nome).toUpperCase().slice(0, 10))));
-      palco.append(el('div', { class: 'aura' }), ...linguas, ...faiscas,
+      palco.append(el('div', { class: 'aura' }), efeitos,
         el('div', { class: 'carta-heroi' }, moldura,
           el('div', { class: 'carta-nome' }, el('strong', {}, c.nome), el('small', {}, [c.raca, c.variante].filter(Boolean).join(' · ') + ` · NV ${c.nivel}`))));
       const faltaTxt = proxima ? `Aura ${nomeAura} · ${soma} / ${proxima[2]} para a ${proxima[0]}` : `Aura ${nomeAura} · ${soma} · intensidade máxima`;
@@ -860,24 +922,98 @@
     const painel = abaPerfil === 'conquistas' ? el('div', { class: 'carta-aba' }, visaoConquistas(c)) : ({ carta: cartaAba, atributos, aparencia: visaoAparencia(c) }[abaPerfil] ?? cartaAba);
 
     return el('section', { class: 'perfil' }, banner,
-      el('nav', { class: 'abas-perfil', 'aria-label': 'Partes do perfil' },
-        ABAS_PERFIL.map(([id, nome]) => el('button', { type: 'button', class: id === abaPerfil ? 'ativa' : '', 'aria-current': id === abaPerfil ? 'true' : false, onclick: () => { if (id !== abaPerfil) scanFeito = false; abaPerfil = id; render(true); } }, nome))),
+      vdAbas(ABAS_PERFIL, abaPerfil, (id) => { if (id !== abaPerfil) scanFeito = false; abaPerfil = id; render(true); }, 'Partes do perfil'),
       painel);
   }
 
-  function visaoInventario() {
-    const itens = estado.inventario ?? [];
-    return el('section', { class: 'inventario' },
-      el('h1', {}, 'Inventário'),
-      itens.length
-        ? [el('p', { class: 'suave' }, `${itens.length} item(ns) diferente(s).`),
-          el('ul', { class: 'itens' }, itens.map((i) => el('li', { class: 'item' },
-            el('div', { class: 'item-topo' }, el('h2', {}, i.nome), el('span', { class: 'qtd', 'aria-label': `Quantidade ${i.quantidade}` }, `×${i.quantidade}`)),
-            i.tipo ? el('span', { class: 'selo' }, i.tipo) : null,
-            i.descricao ? el('p', { class: 'suave' }, i.descricao) : null)))]
-        : el('p', { class: 'suave vazio' }, 'Sua mochila está vazia. Os itens que você ganhar no servidor aparecem aqui.'));
+  // ---- Inventário no estilo da tela Customize/Equip do Xenoverse 2: céu azul, painel de slots, painel de bônus e o personagem flutuando ----
+  const SLOTS = [['cima', 'Parte de cima', 'CAMISA'], ['baixo', 'Parte de baixo', 'CALCA'], ['maos', 'Mãos', 'PUNHO'], ['pes', 'Pés', 'BOTA'], ['acessorio', 'Acessório', 'ANEL'], ['traco', 'Traço', 'ESTRELA']];
+  const ABAS_INV = [['equipar', 'Equipar'], ['itens', 'Itens'], ['cores', 'Cores']];
+  let abaInv = 'equipar', slotSel = 0, filtroInv = null, linhasInv = [], pintarBonus = () => {};
+  function selecionarSlot(i, porMouse = false) {
+    slotSel = (i + SLOTS.length) % SLOTS.length;
+    linhasInv.forEach((l, k) => { l.classList.toggle('sel', k === slotSel); l.setAttribute('aria-selected', String(k === slotSel)); });
+    if (!porMouse) pintarBonus(slotSel);
   }
+  // Setas ↑ ↓ andam pelos slots e Esc volta ao perfil, só enquanto a aba Inventário está aberta e a pessoa não está digitando.
+  document.addEventListener('keydown', (e) => {
+    if (secao !== 'inventario' || abaInv !== 'equipar' || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); selecionarSlot(slotSel + (e.key === 'ArrowDown' ? 1 : -1)); }
+    else if (e.key === 'Escape') irSecao('perfil');
+  });
+  const numeroDe = (txt) => parseFloat(((/-?\d+(?:[.,]\d+)?/.exec(String(txt)) ?? ['0'])[0]).replace(',', '.')) || 0;
+  function visaoInventario() {
+    const c = estado.char;
+    const itens = estado.inventario ?? [];
+    // O que está equipado em cada slot: por enquanto só o Traço é real (o talento da ficha); o resto fica vazio até existirem itens.
+    const equipado = { traco: c.talento ? { nome: c.talento.nome, resumo: c.talento.resumo } : null };
+    const quantos = (id) => (id === 'traco' ? (c.talento ? 1 : 0) : itens.filter((i) => i.tipo === id).reduce((s, i) => s + i.quantidade, 0));
+    const foto = el('img', { class: 'xeno-foto', src: (c.avatar ?? '').replace('size=96', 'size=512') || ESFERA, alt: `Foto de ${c.nome}`, referrerpolicy: 'no-referrer' });
+    foto.addEventListener('error', () => { if (!foto.src.endsWith(ESFERA)) foto.src = ESFERA; }, { once: true });
 
+    // esfera de 4 estrelas ao lado do título: flutua e o brilho laranja pulsa (CSS)
+    const esfera = el('img', { class: 'xeno-esfera', src: '/img/esfera-4-estrelas.png', alt: '', 'aria-hidden': 'true' });
+
+    // fundo vivo: bolinhas de bokeh e partículas de luz flutuando devagar
+    const bokeh = el('div', { class: 'xeno-bokeh', 'aria-hidden': 'true' });
+    for (let i = 0; i < 22; i++) {
+      const b = el('span', { class: i % 3 === 0 ? 'luz' : 'bola' });
+      b.style.setProperty('--x', `${(i * 37) % 100}%`); b.style.setProperty('--y', `${(i * 53 + 11) % 100}%`); b.style.setProperty('--s', `${i % 3 === 0 ? 3 + (i % 4) : 18 + ((i * 7) % 46)}px`);
+      b.style.setProperty('--dur', `${9 + (i % 7) * 2.5}s`); b.style.setProperty('--atr', `${-((i * 1.7) % 12).toFixed(1)}s`); bokeh.append(b);
+    }
+
+    // dica fora da linha: caixinha ao lado do painel, com setinha apontando para o slot
+    const dicaSlot = el('div', { class: 'xeno-tip', role: 'status' });
+    const mostrarDica = (texto, li) => {
+      dicaSlot.classList.toggle('on', !!texto);
+      if (!texto) return;
+      dicaSlot.textContent = texto;
+      dicaSlot.style.top = `${li.offsetTop + li.offsetHeight / 2 + li.offsetParent.offsetTop}px`;
+    };
+    const linhas = [];
+    const linhaSlot = ([id, nome, ic], i) => {
+      const item = equipado[id], n = quantos(id);
+      const li = el('li', { class: `xeno-linha${i === slotSel ? ' sel' : ''}${item ? '' : ' sem'}`, role: 'option', 'aria-selected': String(i === slotSel), tabindex: 0,
+        onmouseenter: () => { selecionarSlot(i, true); pintarBonus(i); mostrarDica(item ? null : 'Nenhum item. Clique para ver os disponíveis.', li); }, onmouseleave: () => mostrarDica(null), onfocus: () => selecionarSlot(i), onclick: () => { filtroInv = id; abaInv = 'itens'; render(true); } },
+        el('span', { class: 'xeno-slot' }, nome),
+        el('span', { class: 'xeno-item' }, el('span', { class: 'xeno-ic' }, icone(ic)), el('span', { class: 'xeno-nome-item' }, item ? item.nome : 'Vazio'), el('span', { class: 'xeno-qtd', title: `Itens deste tipo que você tem: ${n}` }, `×${n}`)));
+      linhas.push(li); return li;
+    };
+
+    // painel de bônus: soma de tudo que está equipado (hoje, as passivas e traços do "Outros status"); ao passar num slot, só o dele
+    const bonusLista = el('ul', { class: 'bonus-lista' }), bonusTitulo = el('h2', {}, 'Bônus do equipamento'), bonusNota = el('p', { class: 'bonus-nota' });
+    const todasLinhas = c.outros.flatMap((g) => g.linhas);
+    bonusLista.replaceChildren(...todasLinhas.map((l) => el('li', { class: numeroDe(l.valor) > 0 ? 'pos' : 'zero' }, el('span', {}, l.nome), el('strong', {}, l.valor))));
+    // a lista é sempre a soma de tudo; passar o mouse num slot só destaca o que aquele item dá
+    pintarBonus = (i) => {
+      const slot = i == null ? null : SLOTS[i], item = slot ? equipado[slot[0]] : null;
+      bonusTitulo.textContent = slot ? `Bônus · ${slot[1]}` : 'Bônus do equipamento';
+      bonusLista.classList.toggle('foco', !!slot);
+      [...bonusLista.children].forEach((li) => li.classList.toggle('dest', !!item && li.classList.contains('pos')));
+      bonusNota.textContent = !slot ? 'Soma de tudo que está equipado.' : item ? `Destacado: o que ${item.nome} dá.` : 'Slot vazio: nenhum bônus.';
+    };
+    pintarBonus(null);
+
+    let conteudo;
+    if (abaInv === 'equipar') conteudo = el('ul', { class: 'xeno-lista', role: 'listbox', 'aria-label': 'Equipamento', onmouseleave: () => pintarBonus(null) }, SLOTS.map(linhaSlot));
+    else if (abaInv === 'itens') {
+      const mostrados = filtroInv ? itens.filter((i) => i.tipo === filtroInv) : itens;
+      conteudo = mostrados.length
+        ? el('ul', { class: 'xeno-lista' }, mostrados.map((i) => el('li', { class: 'xeno-linha' }, el('span', { class: 'xeno-slot' }, i.tipo ?? 'Item'), el('span', { class: 'xeno-item' }, el('span', { class: 'xeno-ic' }, icone('ESTRELA')), el('span', { class: 'xeno-nome-item' }, i.nome), el('span', { class: 'xeno-qtd' }, `×${i.quantidade}`)))))
+        : el('p', { class: 'xeno-vazio' }, filtroInv ? `Você não tem itens de ${SLOTS.find((s) => s[0] === filtroInv)?.[1] ?? 'este tipo'} ainda.` : 'Sua mochila está vazia. Os itens que você ganhar no servidor aparecem aqui.');
+    } else conteudo = el('p', { class: 'xeno-vazio' }, 'As cores da roupa ainda não existem. Quando houver vestimentas, você as pinta aqui.');
+    linhasInv = linhas;
+
+    return el('section', { class: 'xeno' }, bokeh,
+      el('header', { class: 'xeno-topo' }, esfera, el('div', {}, el('h1', {}, 'Inventário'), el('p', {}, 'Equipar'))),
+      el('div', { class: 'xeno-corpo' },
+        el('div', { class: 'xeno-esq' },
+          el('div', { class: 'xeno-painel' },
+            el('div', { class: 'xeno-abas', role: 'tablist' }, ABAS_INV.map(([id, nome]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(id === abaInv), class: id === abaInv ? 'ativa' : '', onclick: () => { if (id !== abaInv || id === 'itens') filtroInv = null; abaInv = id; render(true); } }, nome))),
+            conteudo),
+          el('div', { class: 'xeno-painel bonus' }, bonusTitulo, bonusLista, bonusNota), dicaSlot),
+        el('div', { class: 'xeno-palco' }, el('div', { class: 'xeno-flutua' }, el('div', { class: 'xeno-moldura' }, foto)), el('div', { class: 'xeno-chao', 'aria-hidden': 'true' }, el('i', { class: 'anel a1' }), el('i', { class: 'anel a2' }), el('i', { class: 'luz-chao' })), el('p', { class: 'xeno-nome' }, c.nome))));
+  }
   // ---- Guia "Traços": cada raridade é uma esfera do dragão (1 estrela = Comum ... 6 = Secreta) e cada traço uma cartinha ----
   const ESTRELAS_DE = { comum: 1, rara: 2, epica: 3, lendaria: 4, mitica: 5, secreta: 6 };
   const POS_ESTRELAS = { 1: [[24, 24]], 2: [[16, 24], [32, 24]], 3: [[24, 15], [16, 31], [32, 31]], 4: [[16, 16], [32, 16], [16, 32], [32, 32]], 5: [[16, 15], [32, 15], [24, 24], [16, 33], [32, 33]], 6: [[16, 14], [32, 14], [16, 24], [32, 24], [16, 34], [32, 34]] };
@@ -1340,8 +1476,66 @@
         el('div', { class: 'sim-painel' }, el('div', { class: 'sim-alvo' }, el('h2', {}, 'Alvo'), campo('Vida', 'hp', 1, 1000000), campo('Redução de dano (%)', 'reducao', 0, 90), campo('Esquiva (%)', 'esquiva', 0, 90)), caixa)));
   }
 
-  function desenhar() {
-    if (!estado?.authenticated) {
+  // ---- Transição entre seções ------------------------------------------------------------------------------------------
+  // Saída (0,2 s) → troca → entrada (0,3 s) com faixa de ki e linhas de velocidade; os blocos da aba nova entram em fila (60 ms).
+  // Só CSS + JS, sem View Transitions (o redesenho é total e a barra do topo precisa ficar viva para a marca laranja deslizar).
+  let secaoDesenhada = null, trans = null, animaProxima = null, marcaPos = null;
+  const indiceSecao = (id) => SECOES.findIndex(([x]) => x === id);
+  const reduzidoSistema = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function posicionarMarca(noLugar = false) {
+    const nav = app.querySelector('.secoes'), marca = nav?.querySelector('.secoes-marca'), ativa = nav?.querySelector('.secao.ativa');
+    if (!marca || !ativa) return;
+    const novo = { x: ativa.offsetLeft, w: ativa.offsetWidth };
+    const poe = (q) => { marca.style.width = `${q.w}px`; marca.style.translate = `${q.x}px 0`; };
+    if (marcaPos && !noLugar) { poe(marcaPos); void marca.offsetWidth; } // a barra foi refeita: começa de onde a marca estava
+    poe(novo); marcaPos = novo;
+  }
+  function fimTransicao() {
+    if (!trans) return;
+    trans.timers.forEach(clearTimeout); trans.faixa?.remove();
+    document.documentElement.classList.remove('trocando'); app.style.minHeight = ''; trans = null;
+  }
+  function faixaKi(dir) {
+    const f = el('div', { class: 'ki-faixa', 'aria-hidden': 'true' }, el('i', { class: 'ki-raio' }));
+    f.style.setProperty('--dir', String(dir));
+    for (let i = 0; i < 10; i++) {
+      const l = el('i', { class: 'ki-linha' });
+      l.style.setProperty('--y', `${6 + ((i * 37) % 88)}%`); l.style.setProperty('--w', `${16 + ((i * 13) % 26)}vw`); l.style.setProperty('--d', `${((i * 41) % 18) / 100}s`);
+      f.append(l);
+    }
+    document.body.append(f); return f;
+  }
+  function entrarConteudo(conteudo, dir) {
+    if (!trans) return;
+    if (dir === 0 || reduzidoSistema()) { conteudo.classList.add('entra-fade'); trans.timers.push(setTimeout(fimTransicao, 220)); return; }
+    conteudo.style.setProperty('--dir', String(dir)); conteudo.classList.add('entra');
+    const ok = (n) => { if (n.getAttribute('aria-hidden') === 'true') return false; const s = getComputedStyle(n); return s.position !== 'absolute' && s.animationName === 'none'; };
+    let blocos = [...conteudo.children].filter(ok);
+    if (blocos.length < 3) blocos = blocos.flatMap((b) => [...b.children].filter(ok));
+    blocos.slice(0, 10).forEach((b, i) => { b.style.setProperty('--i', String(i)); b.classList.add('ent-item'); });
+    trans.faixa = faixaKi(dir);
+    trans.timers.push(setTimeout(fimTransicao, 450 + Math.min(blocos.length, 10) * 60 + 300));
+  }
+  /** Chamada pelo hashchange quando a seção mudou. Um clique no meio da transição cancela a anterior e vai direto para a última. */
+  function trocarSecao() {
+    const interrompida = !!trans;
+    const dir = indiceSecao(secao) >= indiceSecao(secaoDesenhada) ? 1 : -1;
+    fimTransicao();
+    window.scrollTo({ top: 0, behavior: reduzidoSistema() ? 'auto' : 'smooth' });
+    const velho = app.lastElementChild;
+    trans = { timers: [], faixa: null };
+    document.documentElement.classList.add('trocando');
+    app.style.minHeight = `${app.offsetHeight}px`; // a página não treme de altura
+    // a marca laranja já começa a deslizar até a aba nova
+    [...app.querySelectorAll('.secao')].forEach((b, i) => { const a = SECOES[i][0] === secao; b.classList.toggle('ativa', a); b.setAttribute('aria-current', a ? 'page' : 'false'); });
+    posicionarMarca(true);
+    const entrar = () => { animaProxima = reduzidoSistema() ? 0 : dir; render(true); };
+    if (interrompida || reduzidoSistema() || !velho) { entrar(); return; }
+    velho.style.setProperty('--dir', String(dir)); velho.classList.add('sai');
+    trans.timers.push(setTimeout(entrar, 200));
+  }
+
+  function desenhar() {    if (!estado?.authenticated) {
       return app.replaceChildren(el('section', { class: 'aviso-tela' },
         el('img', { src: ESFERA, alt: '', width: 96, height: 96 }),
         el('h1', {}, 'Shenlong'),
@@ -1363,10 +1557,14 @@
       recarga: () => visaoEmBreve('Recarga', 'A compra de pontos ainda não está disponível. Quando abrir, ela aparece aqui.'),
       simulador: () => visaoSimulador(),
     }[secao]();
+    secaoDesenhada = secao;
     app.replaceChildren(...cabecalho(c), conteudo);
+    posicionarMarca();
+    if (animaProxima !== null) { const d = animaProxima; animaProxima = null; entrarConteudo(conteudo, d); }
   }
 
   function render(forcar = false) {
+    if (trans && !forcar) return; // sem redesenhar no meio da transição (o sync de 30 s espera)
     const nova = JSON.stringify([estado, secao, arvoreAberta, selecionado, abaPerfil, [...aptAbertas], aptAjuda, vendoMapa]);
     if (!forcar && nova === assinatura) return;
     assinatura = nova;
@@ -1389,8 +1587,20 @@
     if (e.key === '/' && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) { const campo = document.querySelector('.busca input'); if (campo) { e.preventDefault(); campo.focus(); } }
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('.busca')) document.querySelectorAll('.busca-lista').forEach((l) => { l.hidden = true; }); });
-  lerHash();
-  window.addEventListener('hashchange', () => { lerHash(); render(true); });
+  // Vida sutil no fundo dos temas: estrelas piscando e brilho no mar (Kame); partículas verdes subindo devagar (Namek).
+  (() => {
+    const kame = document.querySelector('.f-kame'), namek = document.querySelector('.f-namek');
+    if (!kame || !namek) return;
+    const v = (e, o) => { for (const [k, x] of Object.entries(o)) e.style.setProperty(`--${k}`, x); return e; };
+    for (let i = 0; i < 30; i++) kame.append(v(el('i', { class: 'est' }), { x: `${(i * 37 + 11) % 100}%`, y: `${(i * 53 + 7) % 62}%`, s: `${1.5 + (i % 3) * 0.8}px`, dur: `${3 + (i % 5) * 1.3}s`, atr: `${-((i * 0.9) % 7).toFixed(1)}s` }));
+    kame.append(el('b', { class: 'mar-brilho' }));
+    for (let i = 0; i < 16; i++) namek.append(v(el('i', { class: 'luz-n' }), { x: `${(i * 29 + 5) % 100}%`, s: `${3 + (i % 3) * 2}px`, dur: `${14 + (i % 6) * 3}s`, atr: `${-((i * 2.3) % 18).toFixed(1)}s`, dx: `${(i % 2 ? 1 : -1) * (20 + (i % 4) * 15)}px` }));
+  })();  lerHash();
+  window.addEventListener('hashchange', () => {
+    lerHash();
+    if (secaoDesenhada && secao !== secaoDesenhada && estado?.authenticated && estado.hasChar) trocarSecao();
+    else { fimTransicao(); render(true); }
+  });
   puxar(true).catch(() => {
     app.replaceChildren(el('section', { class: 'aviso-tela' }, el('h1', {}, 'Não consegui carregar'),
       el('button', { class: 'botao', type: 'button', onclick: () => location.reload() }, 'Tentar de novo')));
